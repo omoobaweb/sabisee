@@ -3,6 +3,7 @@ import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X
 import { detectObjects, type DetectedObject } from '../lib/vision'
 import { recogniseText } from '../lib/ocr'
 import { speakText, stopSpeaking } from '../lib/speech'
+import CloudAssist from './CloudAssist'
 
 type Props = { onExit: () => void }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
@@ -187,6 +188,20 @@ export default function AutoMode({ onExit }: Props) {
   }
   function togglePause() { setPause(!pausedRef.current) }
 
+  async function captureCurrentFrame() {
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    if (!activeRef.current || pausedRef.current || !video || !canvas || video.readyState < 2 || !video.videoWidth) {
+      throw new Error('Start or resume the camera before including a still image.')
+    }
+    canvas.width = Math.min(video.videoWidth, 1280)
+    canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Still-image capture is unavailable in this browser.')
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.72)
+  }
+
   async function readTextInView() {
     const video = videoRef.current
     const canvas = canvasRef.current
@@ -328,6 +343,10 @@ export default function AutoMode({ onExit }: Props) {
       <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What can you see? What changed? Read the text."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim()}>Ask</button></div>
       <small>Questions are answered using detected object labels and text recognised from a frame. This is not unrestricted AI scene understanding.</small>
     </form>
+    <CloudAssist
+      getCurrentFrame={captureCurrentFrame}
+      localContext={[`Local scene summary: ${lastSummary}`, `Recognised text: ${visibleText}`, `Scene update: ${lastChange}`, `Recognised objects: ${objects.map(item => item.class).join(', ')}`].join('\n')}
+    />
     <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device. Text recognition uses the existing local OCR engine. No images or video are uploaded to a cloud service. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
     <canvas ref={canvasRef} hidden/>
   </section>
