@@ -75,3 +75,7 @@ Deep navy background, royal-blue primary actions, golden-yellow accents, white t
 Phase 2 adds a user-started camera mode with on-device COCO-SSD object recognition, spoken object summaries, basic questions about recognised objects, and optional browser speech-recognition commands. Use the visible typed-question and button controls when speech recognition is unsupported. Camera and microphone permissions are requested only after the user activates the relevant feature. Camera frames are processed locally; this release does not stream video or upload images to cloud AI. The model must be downloaded once before cached offline inference can be tested.
 
 See [Phase 2 status and device QA](docs/PHASE2_STATUS.md) for limitations and release checks. Auto Mode is not a navigation or safety system.
+
+## Phase 3 — Live Visual Understanding
+
+Phase 3 extends Auto Mode with local English OCR of a user-selected camera frame, spoken text playback, approximate left/centre/right object placement, basic object-label change summaries and question handling based on the current frame. Camera preview startup is synchronized with the React video element lifecycle. OCR and object detection remain on-device; there is no cloud image upload. See [Phase 3 status and device QA](docs/PHASE3_STATUS.md). These features are not unrestricted scene understanding or a navigation/safety system.
