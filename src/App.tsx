@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, Mic, ChevronLeft, Trash2, Save, Headphones } from 'lucide-react'
+import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, Mic, ChevronLeft, Save, Headphones } from 'lucide-react'
 import { recogniseText } from './lib/ocr'
 import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
 import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
