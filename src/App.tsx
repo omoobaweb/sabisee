@@ -5,6 +5,7 @@ import AutoMode from './components/AutoMode'
 import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
 import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
 import { getDeviceReadiness } from './lib/deviceSupport'
+import { createReadingInsight, type ReadingInsight } from './lib/readingTools'
 
 type Screen = 'home' | 'reader' | 'library' | 'settings' | 'auto'
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
   const [rate, setRate] = useState(1)
   const [large, setLarge] = useState(false)
   const [contrast, setContrast] = useState(false)
+  const [insight, setInsight] = useState<ReadingInsight | null>(null)
   const [docs, setDocs] = useState<SavedDocument[]>([])
   const [cameraOn, setCameraOn] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -63,6 +65,7 @@ export default function App() {
   }
   function openDoc(doc: SavedDocument) { setTitle(doc.title); setText(doc.text); setScreen('reader') }
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.')); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
+  function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
   function playWelcome() { try { speakText('Welcome to SabiSee. You can scan a printed page with your camera, upload a picture, or paste text. SabiSee can recognise the words on your device and read them aloud. Use the Reader tab to control playback, and the Library tab to return to readings you have saved.'); setMessage('Welcome message playing.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function back() { stopSpeaking(); closeCamera(); setScreen('home') }
 
@@ -89,6 +92,7 @@ export default function App() {
     {screen === 'reader' && <section className="workspace"><div className="section-heading"><div><div className="eyebrow">YOUR READING SPACE</div><h1>Listen and follow.</h1></div><button className="icon-button" onClick={() => void saveCurrent()} aria-label="Save reading"><Save/></button></div>
       <label className="field-label" htmlFor="doc-title">Reading title</label><input id="doc-title" className="title-input" value={title} onChange={e => setTitle(e.target.value)}/>
       <label className="field-label" htmlFor="reading-text">Text to read</label><textarea id="reading-text" value={text} onChange={e => setText(e.target.value)} placeholder="Paste text here, or scan or upload a page from the home screen." rows={12}/>
+      <section className="reading-intelligence" aria-labelledby="reading-intelligence-title"><div className="insight-heading"><div><div className="eyebrow">OFFLINE READING TOOLS</div><h2 id="reading-intelligence-title">Understand the key ideas.</h2></div><button className="button secondary" type="button" onClick={generateInsight} disabled={!text.trim()}>Generate insights</button></div>{insight && <div className="insight-results"><h3>Quick summary</h3><p>{insight.summary || insight.note}</p><h3>Key points</h3>{insight.keyPoints.length ? <ol>{insight.keyPoints.map((point, index) => <li key={index}>{point}</li>)}</ol> : <p>{insight.note}</p>}<small>{insight.note}</small><button className="button secondary" type="button" onClick={() => { if (insight.summary) { speakText(insight.summary, rate); setMessage('Playing the quick summary.') } }}><Volume2 size={16}/> Listen to summary</button></div>}</section>
       <div className="player"><div className="player-top"><Volume2/><strong>Reading controls</strong><span>{rate.toFixed(1)}× speed</span></div><input aria-label="Speech speed" type="range" min=".7" max="1.5" step=".1" value={rate} onChange={e => setRate(Number(e.target.value))}/><div className="player-actions"><button className="button primary-button" onClick={play} disabled={!text.trim() || !canSpeak()}><Play size={17}/> Play</button><button className="button secondary" onClick={pauseSpeaking}><Pause size={17}/> Pause</button><button className="button secondary" onClick={resumeSpeaking}>Resume</button><button className="button secondary" onClick={() => { stopSpeaking(); setMessage('Playback stopped.') }}><Square size={16}/> Stop</button></div></div>
       <p className="status-line" role="status">{message}</p>
     </section>}
