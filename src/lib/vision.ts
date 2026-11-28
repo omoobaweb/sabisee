@@ -162,7 +162,7 @@ export async function detectObjects(
     } catch (error) {
       onnxUnavailable = true
       onStatus?.('The ONNX model could not start here. Switching to the compatibility vision model.')
-      if (import.meta.env.DEV) console.warn('SabiSee ONNX vision fallback:', error)
+      console.warn('SabiSee ONNX vision fallback:', error)
     }
   }
   return detectWithTf(source, onStatus)
