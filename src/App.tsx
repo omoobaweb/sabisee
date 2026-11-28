@@ -3,7 +3,7 @@ import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, C
 import { recogniseText } from './lib/ocr'
 import AutoMode from './components/AutoMode'
 import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
-import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
+import { listDocuments, saveDocument, deleteDocument, type SavedDocument } from './lib/storage'
 import { getDeviceReadiness } from './lib/deviceSupport'
 import { createReadingInsight, type ReadingInsight } from './lib/readingTools'
 
@@ -20,6 +20,8 @@ export default function App() {
   const [contrast, setContrast] = useState(false)
   const [insight, setInsight] = useState<ReadingInsight | null>(null)
   const [docs, setDocs] = useState<SavedDocument[]>([])
+  const [currentDocId, setCurrentDocId] = useState<string | null>(null)
+  const [libraryQuery, setLibraryQuery] = useState('')
   const [cameraOn, setCameraOn] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -44,7 +46,7 @@ export default function App() {
     try {
       const result = await recogniseText(blob, setProgress)
       if (!result) { setMessage('No text found. Try better lighting and a sharper image.'); return }
-      setText(result); setTitle('New reading'); setScreen('reader'); setMessage('Text extracted. You can listen or edit it.')
+      setText(result); setTitle('New reading'); setCurrentDocId(null); setInsight(null); setScreen('reader'); setMessage('Text extracted. You can listen or edit it.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'OCR failed. Try another image.') }
     finally { setBusy(false) }
   }
@@ -59,11 +61,12 @@ export default function App() {
   function upload(file?: File) { if (file) void processImage(file) }
   async function saveCurrent() {
     if (!text.trim()) return
-    const doc = { id: crypto.randomUUID(), title: title.trim() || 'Untitled reading', text, updatedAt: Date.now() }
-    try { await saveDocument(doc); await refreshDocs(); setMessage('Reading saved on this device.') }
+    const doc = { id: currentDocId ?? crypto.randomUUID(), title: title.trim() || 'Untitled reading', text, updatedAt: Date.now() }
+    try { await saveDocument(doc); setCurrentDocId(doc.id); await refreshDocs(); setMessage('Reading saved on this device.') }
     catch { setMessage('Could not save locally in this browser.') }
   }
-  function openDoc(doc: SavedDocument) { setTitle(doc.title); setText(doc.text); setScreen('reader') }
+  function openDoc(doc: SavedDocument) { setCurrentDocId(doc.id); setTitle(doc.title); setText(doc.text); setInsight(null); setScreen('reader') }
+  async function removeDoc(doc: SavedDocument) { try { await deleteDocument(doc.id); if (currentDocId === doc.id) setCurrentDocId(null); await refreshDocs(); setMessage('Reading deleted from this device.') } catch { setMessage('Could not delete this reading in the current browser.') } }
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.')); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
   function playWelcome() { try { speakText('Welcome to SabiSee. You can scan a printed page with your camera, upload a picture, or paste text. SabiSee can recognise the words on your device and read them aloud. Use the Reader tab to control playback, and the Library tab to return to readings you have saved.'); setMessage('Welcome message playing.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
@@ -80,7 +83,7 @@ export default function App() {
       <div className="action-grid">
         <button className="action-card primary" onClick={() => void startCamera()}><span className="action-icon"><Camera/></span><strong>Scan a page</strong><small>Use your camera</small></button>
         <button className="action-card" onClick={() => fileRef.current?.click()}><span className="action-icon"><FileImage/></span><strong>Upload an image</strong><small>Choose a photo</small></button>
-        <button className="action-card" onClick={() => setScreen('reader')}><span className="action-icon"><BookOpen/></span><strong>Paste text</strong><small>Read or listen</small></button>
+        <button className="action-card" onClick={() => { setCurrentDocId(null); setInsight(null); setText(''); setTitle('Untitled reading'); setScreen('reader') }}><span className="action-icon"><BookOpen/></span><strong>Paste text</strong><small>Read or listen</small></button>
         <button className="action-card vision-card" onClick={() => setScreen('auto')}><span className="action-icon"><Eye/></span><strong>Auto Mode</strong><small>Understand your surroundings</small></button>
         <button className="action-card" onClick={() => { void refreshDocs(); setScreen('library') }}><span className="action-icon"><Headphones/></span><strong>My library</strong><small>{docs.length} saved readings</small></button>
       </div>
@@ -96,7 +99,7 @@ export default function App() {
       <div className="player"><div className="player-top"><Volume2/><strong>Reading controls</strong><span>{rate.toFixed(1)}× speed</span></div><input aria-label="Speech speed" type="range" min=".7" max="1.5" step=".1" value={rate} onChange={e => setRate(Number(e.target.value))}/><div className="player-actions"><button className="button primary-button" onClick={play} disabled={!text.trim() || !canSpeak()}><Play size={17}/> Play</button><button className="button secondary" onClick={pauseSpeaking}><Pause size={17}/> Pause</button><button className="button secondary" onClick={resumeSpeaking}>Resume</button><button className="button secondary" onClick={() => { stopSpeaking(); setMessage('Playback stopped.') }}><Square size={16}/> Stop</button></div></div>
       <p className="status-line" role="status">{message}</p>
     </section>}
-    {screen === 'library' && <section className="workspace"><div className="eyebrow">SAVED ON THIS DEVICE</div><h1>Your library.</h1>{docs.length === 0 ? <p className="lead">Your saved readings will appear here. Open a reading and choose Save to keep it on this device.</p> : <div className="doc-list">{docs.map(doc => <button className="doc-row" key={doc.id} onClick={() => openDoc(doc)}><BookOpen/><span><strong>{doc.title}</strong><small>{new Date(doc.updatedAt).toLocaleString()} · {doc.text.length} characters</small></span><ChevronLeft className="doc-arrow"/></button>)}</div>}</section>}
+    {screen === 'library' && <section className="workspace"><div className="eyebrow">SAVED ON THIS DEVICE</div><h1>Your library.</h1><p className="library-count">{docs.length} saved {docs.length === 1 ? 'reading' : 'readings'}</p>{docs.length > 0 && <label className="library-search-label" htmlFor="library-search">Search saved readings</label>}{docs.length > 0 && <input id="library-search" className="title-input library-search" type="search" value={libraryQuery} onChange={e => setLibraryQuery(e.target.value)} placeholder="Search by title or text…"/>}{docs.length === 0 ? <p className="lead">Your saved readings will appear here. Open a reading and choose Save to keep it on this device.</p> : <div className="doc-list">{docs.filter(doc => (doc.title + ' ' + doc.text).toLowerCase().includes(libraryQuery.trim().toLowerCase())).map(doc => <article className="doc-row" key={doc.id}><BookOpen/><button className="doc-open" onClick={() => openDoc(doc)}><strong>{doc.title}</strong><small>{new Date(doc.updatedAt).toLocaleString()} · {doc.text.length} characters</small></button><button className="doc-delete" aria-label={'Delete ' + doc.title} onClick={() => void removeDoc(doc)}>Delete</button></article>)}{docs.every(doc => !(doc.title + ' ' + doc.text).toLowerCase().includes(libraryQuery.trim().toLowerCase())) && <p className="lead">No saved readings match that search.</p>}</div>}</section>}
     {screen === 'settings' && <section className="workspace"><div className="eyebrow">ACCESSIBILITY</div><h1>Make it comfortable.</h1><label className="setting"><span><Type/><span><strong>Larger text</strong><small>Increase reading interface text</small></span></span><input type="checkbox" checked={large} onChange={e => setLarge(e.target.checked)}/></label><label className="setting"><span><Contrast/><span><strong>High contrast</strong><small>Increase contrast for controls and text</small></span></span><input type="checkbox" checked={contrast} onChange={e => setContrast(e.target.checked)}/></label><p className="status-line">Speech and camera features depend on browser and device support.</p><div className="readiness-panel"><div className="readiness-heading"><strong>Device readiness</strong><small>Checks browser capabilities without requesting camera or microphone access.</small></div>{getDeviceReadiness().map(item => <div className="readiness-row" key={item.name}><span className={item.available ? "readiness-dot available" : "readiness-dot unavailable"} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.detail}</small></span><span className="readiness-state">{item.available ? "Available" : "Limited"}</span></div>)}</div></section>}
     <nav className="bottom-nav" aria-label="Main navigation"><button className={screen === 'home' ? 'selected' : ''} onClick={() => setScreen('home')}><BookOpen/><span>Home</span></button><button className={screen === 'reader' ? 'selected' : ''} onClick={() => setScreen('reader')}><Volume2/><span>Reader</span></button><button className={screen === 'library' ? 'selected' : ''} onClick={() => { void refreshDocs(); setScreen('library') }}><Headphones/><span>Library</span></button><button className={screen === 'settings' ? 'selected' : ''} onClick={() => setScreen('settings')}><SlidersHorizontal/><span>Access</span></button></nav>
     <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { upload(e.target.files?.[0]); e.currentTarget.value = '' }}/>
