@@ -40,6 +40,15 @@ export default defineConfig({
             }
           },
           {
+            urlPattern: /^https:\/\/storage\.googleapis\.com\/tfhub-lite-models\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sabisee-vision-model',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 90 }
+            }
+          },
+          {
             urlPattern: /^https:\/\/tessdata\.projectnaptha\.com\//,
             handler: 'CacheFirst',
             options: {
