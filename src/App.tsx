@@ -116,7 +116,7 @@ export default function App() {
         <h2 id="welcome-prompt-title">Would you like to try Auto Mode?</h2>
         <p id="welcome-prompt-description">SabiSee can describe what the camera sees and read visible text aloud. You stay in control, and camera permission is requested only after you choose Yes.</p>
         <div className="welcome-prompt-actions">
-          <button className="button primary-button" onClick={chooseAutoMode}><Eye size={18}/> Yes, start Auto Mode</button>
+          <button className="button primary-button" autoFocus onClick={chooseAutoMode}><Eye size={18}/> Yes, start Auto Mode</button>
           <button className="button secondary" onClick={declineAutoMode}>No, go to reading</button>
           <button className="button text-button" onClick={playWelcome}><Volume2 size={18}/> Hear welcome again</button>
         </div>
