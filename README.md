@@ -100,3 +100,8 @@ See [Phase 5 status and device QA](docs/PHASE5_STATUS.md).
 ## Phase 6 — Device Readiness and Accessibility Diagnostics
 
 Phase 6 adds a read-only Device Readiness panel under Accessibility settings. It checks secure-context, camera API, speech playback, voice-command API, IndexedDB, service-worker, WebAssembly and canvas availability. These checks do not request camera or microphone permission and do not send device data to a server. Results describe API availability only; they do not guarantee that permissions are granted, models are cached, or performance is sufficient. Unsupported features retain their existing on-screen or upload fallbacks where available. See [Phase 6 status and validation checklist](docs/PHASE6_STATUS.md).
+
+
+## Phase 7 — Offline Reading Intelligence
+
+Phase 7 adds local, extractive reading insights to the Reader. Users can generate a short summary and a ranked set of key sentences from text already in the editor, then listen to the summary with the existing speech engine. Processing runs entirely in the browser and requires no network connection or cloud consent. The feature selects sentences from the source text rather than inventing new wording. Results are approximate and must be checked against the original. This is an offline intelligence foundation, not a replacement for generative AI, translation, or human review.
