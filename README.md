@@ -68,3 +68,10 @@ Auto Mode, live visual understanding, microphone-based conversation and optional
 ## Visual identity
 
 Deep navy background, royal-blue primary actions, golden-yellow accents, white text and light-blue borders.
+
+
+## Phase 2 — Auto Mode and Live Vision
+
+Phase 2 adds a user-started camera mode with on-device COCO-SSD object recognition, spoken object summaries, basic questions about recognised objects, and optional browser speech-recognition commands. Use the visible typed-question and button controls when speech recognition is unsupported. Camera and microphone permissions are requested only after the user activates the relevant feature. Camera frames are processed locally; this release does not stream video or upload images to cloud AI. The model must be downloaded once before cached offline inference can be tested.
+
+See [Phase 2 status and device QA](docs/PHASE2_STATUS.md) for limitations and release checks. Auto Mode is not a navigation or safety system.
