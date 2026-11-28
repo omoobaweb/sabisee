@@ -12,12 +12,14 @@ async function getModel(onStatus?: (message: string) => void) {
     modelPromise = (async () => {
       onStatus?.('Preparing on-device vision model…')
       try {
-        await tf.setBackend('webgl')
-        await tf.ready()
+        const webglReady = await tf.setBackend('webgl')
+        if (!webglReady) throw new Error('WebGL backend unavailable')
       } catch {
-        await tf.setBackend('cpu')
-        await tf.ready()
+        onStatus?.('Using CPU vision fallback. Recognition may be slower on this device.')
+        const cpuReady = await tf.setBackend('cpu')
+        if (!cpuReady) throw new Error('No supported local inference backend is available.')
       }
+      await tf.ready()
       onStatus?.('Loading object recognition model. The first download may take a little while.')
       return cocoSsd.load({ base: 'lite_mobilenet_v2' })
     })().catch(error => {
