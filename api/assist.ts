@@ -109,7 +109,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       output_text?: string
       output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>
     }
-    const answer = (data.output_text || data.output?.flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text || '').join('\n')).trim()
+    const answer = (data.output_text || data.output?.flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text || '').join('\n') || '').trim()
     if (!answer) return reply(res, 502, { error: 'The AI service returned no readable answer.' })
     return reply(res, 200, { answer })
   } catch {
