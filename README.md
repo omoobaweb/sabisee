@@ -84,3 +84,14 @@ Phase 3 extends Auto Mode with local English OCR of a user-selected camera frame
 ## Phase 4 — Optional Cloud AI
 
 Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint requires Upstash Redis rate-limit configuration and fails closed if the protection service is unavailable. Local OCR, object detection and reading remain available without cloud AI. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
+
+
+## Phase 5 — Expanded Local Visual Understanding
+
+Phase 5 introduces ONNX Runtime Web with a compact SSD-MobileNetV1-12 INT8 model from the ONNX Model Zoo (Apache-2.0). The first run downloads the model (about 10 MB); the PWA caches it for later offline inference. The ONNX model runs through the WebAssembly CPU execution provider. If it cannot load or run, SabiSee falls back to the existing TensorFlow.js COCO-SSD model. Both paths remain on-device.
+
+The live scene summary now adds approximate upper/middle/lower and left/centre/right object placement, a rough central-view colour cue, and change comparisons that include detected positions. The question panel can report the colour cue and explain the limits of currency-note text reading. Existing local OCR continues to read printed signs, labels, packaging and visible numbers when the user explicitly requests it. Person detections remain generic and do not identify anyone.
+
+The model is still trained on COCO categories. It does **not** provide dedicated Nigerian banknote recognition, denomination verification, counterfeit detection, unrestricted scene understanding, reliable hazard detection, depth estimation or safe navigation. Colour is estimated from the average of the central image area and is not a per-object colour detector. Important text and financial information must be checked independently.
+
+See [Phase 5 status and device QA](docs/PHASE5_STATUS.md).
