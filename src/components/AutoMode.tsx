@@ -41,7 +41,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
   const [paused, setPaused] = useState(false)
   const [micOn, setMicOn] = useState(false)
-  const [speechEnabled, setSpeechEnabled] = useState(false)
+  const [speechEnabled, setSpeechEnabled] = useState(true)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Start the camera to begin live visual assistance.')
   const [objects, setObjects] = useState<DetectedObject[]>([])
@@ -62,11 +62,16 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
   const autoStartAttemptedRef = useRef(false)
-  const speechEnabledRef = useRef(false)
+  const speechEnabledRef = useRef(true)
 
   useEffect(() => {
     if (autoStart && !autoStartAttemptedRef.current) {
       autoStartAttemptedRef.current = true
+      // Auto Mode is entered only after the user has accepted the launch prompt.
+      // Enable narration immediately; the first camera observation will be spoken.
+      speechEnabledRef.current = true
+      setSpeechEnabled(true)
+      window.speechSynthesis?.resume()
       void startCamera()
     }
   }, [autoStart])
@@ -182,13 +187,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   function enableSpokenDescriptions() {
     try {
-      // Run from a direct user action so browsers can unlock speech playback.
       window.speechSynthesis?.resume()
       speechEnabledRef.current = true
       setSpeechEnabled(true)
-      const message = lastSummary || 'Spoken descriptions are enabled. I will describe the camera view as it changes.'
+      const message = lastSummary || 'Spoken descriptions are on. I will describe the camera view as it changes.'
       speakText(message)
-      setStatus('Spoken descriptions enabled.')
+      setStatus('Spoken descriptions are on.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Speech playback is unavailable in this browser.')
     }
@@ -359,7 +363,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? paused ? 'PAUSED' : 'CAMERA ACTIVE' : 'CAMERA OFF'}</div>
       </div>
       <div className="vision-controls">
-        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> {speechEnabled ? 'Voice descriptions on' : 'Enable spoken descriptions'}</button>
+        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> {speechEnabled ? 'Repeat / enable voice descriptions' : 'Enable spoken descriptions'}</button>
         {!active ? <button className="button primary-button" onClick={() => void startCamera()}><Camera size={18}/> Start camera</button> : <>
           <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
