@@ -79,3 +79,8 @@ See [Phase 2 status and device QA](docs/PHASE2_STATUS.md) for limitations and re
 ## Phase 3 — Live Visual Understanding
 
 Phase 3 extends Auto Mode with local English OCR of a user-selected camera frame, spoken text playback, approximate left/centre/right object placement, basic object-label change summaries and question handling based on the current frame. Camera preview startup is synchronized with the React video element lifecycle. OCR and object detection remain on-device; there is no cloud image upload. See [Phase 3 status and device QA](docs/PHASE3_STATUS.md). These features are not unrestricted scene understanding or a navigation/safety system.
+
+
+## Phase 4 — Optional Cloud AI
+
+Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint requires Upstash Redis rate-limit configuration and fails closed if the protection service is unavailable. Local OCR, object detection and reading remain available without cloud AI. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
