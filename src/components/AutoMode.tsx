@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X, ScanText } from 'lucide-react'
 import { detectObjects, type DetectedObject } from '../lib/vision'
 import { recogniseText } from '../lib/ocr'
+import { estimateCentralColour } from '../lib/scene'
 import { speakText, stopSpeaking } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 
@@ -19,13 +20,16 @@ type RecognitionWindow = Window & {
   webkitSpeechRecognition?: new () => RecognitionLike
 }
 
-function positionOf(item: DetectedObject, width: number) {
-  const centre = item.bbox[0] + item.bbox[2] / 2
-  return centre < width / 3 ? 'left' : centre > width * 2 / 3 ? 'right' : 'centre'
+function positionOf(item: DetectedObject, width: number, height: number) {
+  const x = item.bbox[0] + item.bbox[2] / 2
+  const y = item.bbox[1] + item.bbox[3] / 2
+  const horizontal = x < width / 3 ? 'left' : x > width * 2 / 3 ? 'right' : 'centre'
+  const vertical = y < height / 3 ? 'upper' : y > height * 2 / 3 ? 'lower' : 'middle'
+  return vertical === 'middle' ? horizontal : `${vertical} ${horizontal}`
 }
-function describe(items: DetectedObject[], width: number) {
+function describe(items: DetectedObject[], width: number, height: number) {
   if (!items.length) return 'I cannot confidently identify familiar objects in the current view.'
-  return `I can identify ${items.slice(0, 6).map(item => `${item.class} near the ${positionOf(item, width)}`).join(', ')}.`
+  return `I can identify ${items.slice(0, 6).map(item => `${item.class} around the ${positionOf(item, width, height)}`).join(', ')}.`
 }
 function canvasBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
@@ -45,6 +49,7 @@ export default function AutoMode({ onExit }: Props) {
   const [visibleText, setVisibleText] = useState('')
   const [question, setQuestion] = useState('')
   const [lastObservedAt, setLastObservedAt] = useState('')
+  const [lastColour, setLastColour] = useState('Not measured yet.')
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -110,10 +115,13 @@ export default function AutoMode({ onExit }: Props) {
       const found = await detectObjects(video, setStatus)
       if (!activeRef.current) return
       setObjects(found)
-      const summary = describe(found, video.videoWidth || 1)
+      const colour = estimateCentralColour(video)
+      const colourSummary = colour ? `The central part of the view appears mostly ${colour}.` : 'I could not estimate the central-view colour.'
+      setLastColour(colour ?? 'Not available in this frame.')
+      const summary = `${describe(found, video.videoWidth || 1, video.videoHeight || 1)} ${colourSummary}`
       setLastSummary(summary)
       setLastObservedAt(new Date().toLocaleTimeString())
-      const signature = found.map(item => item.class).sort().join('|')
+      const signature = found.map(item => `${item.class}:${positionOf(item, video.videoWidth || 1, video.videoHeight || 1)}`).sort().join('|')
       if (signature !== lastDetectionRef.current) {
         if (lastDetectionRef.current) {
           const previous = lastDetectionRef.current.split('|').filter(Boolean)
@@ -256,7 +264,7 @@ export default function AutoMode({ onExit }: Props) {
         : 'I cannot count any recognised objects right now.'
     } else if (q.includes('where') || q.includes('position') || q.includes('left') || q.includes('right')) {
       const width = videoRef.current?.videoWidth ?? 1
-      answer = objects.length ? objects.slice(0, 6).map(item => `${item.class} near the ${positionOf(item, width)}`).join('; ') : 'I cannot locate recognised objects right now.'
+      answer = objects.length ? objects.slice(0, 6).map(item => `${item.class} around the ${positionOf(item, width, videoRef.current?.videoHeight ?? 1)}`).join('; ') : 'I cannot locate recognised objects right now.'
     } else if (q.includes('safe') || q.includes('walk') || q.includes('cross') || q.includes('obstacle') || q.includes('danger')) {
       answer = 'I cannot reliably identify hazards or decide whether a route is safe. Please use your usual mobility aid and trusted navigation support.'
     } else if (q.includes('describe') || q.includes('see') || q.includes('view')) {
@@ -307,7 +315,7 @@ export default function AutoMode({ onExit }: Props) {
       <div><div className="eyebrow"><Eye size={14}/> SABISee LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
       <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
     </div>
-    <p className="lead">Explore a live view with local object recognition, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
+    <p className="lead">Explore a live view with local object recognition, approximate object positions and colour cues, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
     <div className="vision-layout">
       <div className="vision-preview">
         {active ? <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for visual assistance"/> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
@@ -334,6 +342,7 @@ export default function AutoMode({ onExit }: Props) {
       {objects.length ? objects.map((item, index) => <span key={`${item.class}-${index}`}>{item.class} · {Math.round(item.score * 100)}%</span>) : <small>No objects recognised yet.</small>}
     </div>
     <div className="vision-status"><strong>Scene changes</strong><p>{lastChange}</p></div>
+    <div className="vision-status"><strong>Colour cue</strong><p>Central view estimate: {lastColour}</p><small>This is a rough average of the central image area; it does not identify the colour of a particular object.</small></div>
     <div className="vision-text-panel">
       <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
       {visibleText ? <p>{visibleText}</p> : <small>Choose “Read text in view” to recognise nearby printed or displayed English text.</small>}
@@ -341,13 +350,13 @@ export default function AutoMode({ onExit }: Props) {
     <form className="vision-question" onSubmit={event => { event.preventDefault(); answerQuestion() }}>
       <label htmlFor="vision-question">Ask about the current view</label>
       <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What can you see? What changed? Read the text."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim()}>Ask</button></div>
-      <small>Questions are answered using detected object labels and text recognised from a frame. This is not unrestricted AI scene understanding.</small>
+      <small>Questions use local object labels, rough positions, a central-view colour estimate and text recognised from a frame. Currency, people and specific object attributes are not independently verified.</small>
     </form>
     <CloudAssist
       getCurrentFrame={captureCurrentFrame}
-      localContext={[`Local scene summary: ${lastSummary}`, `Recognised text: ${visibleText}`, `Scene update: ${lastChange}`, `Recognised objects: ${objects.map(item => item.class).join(', ')}`].join('\n')}
+      localContext={[`Local scene summary: ${lastSummary}`, `Recognised text: ${visibleText}`, `Scene update: ${lastChange}`, `Recognised objects: ${objects.map(item => item.class).join(', ')}`, `Estimated central-view colour: ${lastColour}`].join('\n')}
     />
-    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device. Text recognition uses the existing local OCR engine. No images or video are uploaded to a cloud service. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
+    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device using ONNX Runtime Web, with the existing TensorFlow model as a compatibility fallback. Text recognition uses local OCR. No frames are uploaded unless you separately choose cloud assistance and consent to that request. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
     <canvas ref={canvasRef} hidden/>
   </section>
 }
