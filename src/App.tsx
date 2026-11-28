@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, Mic, ChevronLeft, Save, Headphones } from 'lucide-react'
+import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones } from 'lucide-react'
 import { recogniseText } from './lib/ocr'
 import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
 import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
@@ -61,6 +61,7 @@ export default function App() {
   }
   function openDoc(doc: SavedDocument) { setTitle(doc.title); setText(doc.text); setScreen('reader') }
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.')); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
+  function playWelcome() { try { speakText('Welcome to SabiSee. You can scan a printed page with your camera, upload a picture, or paste text. SabiSee can recognise the words on your device and read them aloud. Use the Reader tab to control playback, and the Library tab to return to readings you have saved.'); setMessage('Welcome message playing.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function back() { stopSpeaking(); closeCamera(); setScreen('home') }
 
   return <main className={`app ${large ? 'large-text' : ''} ${contrast ? 'high-contrast' : ''}`}>
@@ -70,6 +71,7 @@ export default function App() {
       <div className="eyebrow"><span className="live-dot"/> YOUR READING COMPANION</div>
       <h1>See less.<br/><em>Understand more.</em></h1>
       <p className="lead">Turn printed words into a listening experience. Capture a page, let SabiSee read it, and follow along at your own pace.</p>
+      <button className="button secondary welcome-audio" onClick={playWelcome}><Volume2 size={18}/> Hear how SabiSee works</button>
       <div className="action-grid">
         <button className="action-card primary" onClick={() => void startCamera()}><span className="action-icon"><Camera/></span><strong>Scan a page</strong><small>Use your camera</small></button>
         <button className="action-card" onClick={() => fileRef.current?.click()}><span className="action-icon"><FileImage/></span><strong>Upload an image</strong><small>Choose a photo</small></button>
@@ -88,8 +90,8 @@ export default function App() {
     </section>}
     {screen === 'library' && <section className="workspace"><div className="eyebrow">SAVED ON THIS DEVICE</div><h1>Your library.</h1>{docs.length === 0 ? <p className="lead">Your saved readings will appear here. Open a reading and choose Save to keep it on this device.</p> : <div className="doc-list">{docs.map(doc => <button className="doc-row" key={doc.id} onClick={() => openDoc(doc)}><BookOpen/><span><strong>{doc.title}</strong><small>{new Date(doc.updatedAt).toLocaleString()} · {doc.text.length} characters</small></span><ChevronLeft className="doc-arrow"/></button>)}</div>}</section>}
     {screen === 'settings' && <section className="workspace"><div className="eyebrow">ACCESSIBILITY</div><h1>Make it comfortable.</h1><label className="setting"><span><Type/><span><strong>Larger text</strong><small>Increase reading interface text</small></span></span><input type="checkbox" checked={large} onChange={e => setLarge(e.target.checked)}/></label><label className="setting"><span><Contrast/><span><strong>High contrast</strong><small>Increase contrast for controls and text</small></span></span><input type="checkbox" checked={contrast} onChange={e => setContrast(e.target.checked)}/></label><p className="status-line">Speech and camera features depend on browser and device support.</p></section>}
-    <nav className="bottom-nav" aria-label="Main navigation"><button className={screen === 'home' ? 'selected' : ''} onClick={() => setScreen('home')}><BookOpen/><span>Home</span></button><button className={screen === 'reader' ? 'selected' : ''} onClick={() => setScreen('reader')}><Volume2/><span>Reader</span></button><button className={screen === 'library' ? 'selected' : ''} onClick={() => { void refreshDocs(); setScreen('library') }}><Headphones/><span>Library</span></button><button className={screen === 'settings' ? 'selected' : ''} onClick={() => setScreen('settings')}><Mic/><span>Access</span></button></nav>
-    <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => upload(e.target.files?.[0])}/>
+    <nav className="bottom-nav" aria-label="Main navigation"><button className={screen === 'home' ? 'selected' : ''} onClick={() => setScreen('home')}><BookOpen/><span>Home</span></button><button className={screen === 'reader' ? 'selected' : ''} onClick={() => setScreen('reader')}><Volume2/><span>Reader</span></button><button className={screen === 'library' ? 'selected' : ''} onClick={() => { void refreshDocs(); setScreen('library') }}><Headphones/><span>Library</span></button><button className={screen === 'settings' ? 'selected' : ''} onClick={() => setScreen('settings')}><SlidersHorizontal/><span>Access</span></button></nav>
+    <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { upload(e.target.files?.[0]); e.currentTarget.value = '' }}/>
     <canvas ref={canvasRef} hidden/>
     {busy && <div className="processing" role="status"><div className="spinner"/><strong>Recognising text…</strong><span>{Math.round(progress * 100)}%</span><div className="progress"><i style={{width:`${progress * 100}%`}}/></div></div>}
   </main>
