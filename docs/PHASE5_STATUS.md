@@ -1,6 +1,6 @@
 # Phase 5 — Expanded Local Visual Understanding
 
-Status: implementation committed; GitHub Actions typecheck and production build passed on commit `3ebc5640f78931acba36d51c33e04d722281e83b`. Target-device validation remains pending.
+Status: implementation committed; GitHub Actions typecheck and production build passed on the latest Phase 5 follow-up commit `5a70fa1257db1fb00b28bfd3b8cd0d9d3d6ac8ed` (run [46117837072](https://github.com/omoobaweb/sabisee/actions/runs/46117837072)). Target-device validation remains pending.
 
 ## Delivered in this implementation
 
@@ -49,7 +49,9 @@ The selected model is approximately 9.5 MB and is distributed under Apache-2.0 a
 
 ## CI and device validation checklist
 
-- [x] GitHub Actions typecheck and production build pass on commit `3ebc5640f78931acba36d51c33e04d722281e83b`.
+- [x] GitHub Actions typecheck and production build pass on commit `5a70fa1257db1fb00b28bfd3b8cd0d9d3d6ac8ed`.
+- [x] ONNX Runtime WebAssembly assets are included in the production asset cache configuration.
+- [x] ONNX model URL is covered by a dedicated CacheFirst runtime-cache rule.
 - [ ] ONNX Runtime WASM assets load correctly in the production Vite build.
 - [ ] First-time ONNX model download completes over HTTPS.
 - [ ] Service worker caches the model and can retrieve it offline after a successful first load.
