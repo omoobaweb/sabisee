@@ -16,7 +16,7 @@ Status: implementation in progress; device validation pending.
 - Voice command button using SpeechRecognition or webkitSpeechRecognition when supported.
 - Typed question and on-screen control fallback when speech recognition is unavailable.
 - Pause, resume, stop camera, repeat description and manual describe controls.
-- PWA runtime cache rule for the TensorFlow Hub model assets.
+- PWA runtime cache rule for the Google-hosted TensorFlow.js COCO-SSD model assets.
 
 ## Privacy and safety boundaries
 
@@ -34,7 +34,7 @@ Status: implementation in progress; device validation pending.
 - Browser speech recognition is not universal; typed questions and controls remain available.
 - First model download requires network access. Cache persistence and offline inference must be verified on real devices.
 - Performance depends on device GPU/CPU, memory, browser and camera resolution.
-- The model is loaded from TensorFlow Hub and runtime-cached; the exact model asset URL/cache behavior must be checked in browser devtools during offline testing.
+- The model is loaded from Google's TensorFlow.js model storage and runtime-cached; the exact model asset URL/cache behavior must be checked in browser devtools during offline testing.
 
 ## Device validation checklist
 
