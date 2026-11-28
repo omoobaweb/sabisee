@@ -1,31 +1,33 @@
-{
-  "name": "sabisee-reader",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc -b"
-  },
-  "dependencies": {
-    "lucide-react": "^0.468.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tesseract.js": "^6.0.1",
-    "@tensorflow-models/coco-ssd": "^2.2.3",
-    "@tensorflow/tfjs-backend-webgl": "^4.22.0",
-    "@tensorflow/tfjs-backend-cpu": "^4.22.0",
-    "@tensorflow/tfjs-converter": "^4.22.0",
-    "@tensorflow/tfjs-core": "^4.22.0"
-  },
-  "devDependencies": {
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "~5.6.2",
-    "vite": "^6.0.7",
-    "vite-plugin-pwa": "^0.21.1"
-  }
-}
+# Phase 4 — Optional Gemini Cloud AI
+
+Status: Gemini API integration committed; configure secrets and run deployment tests.
+
+## Provider
+- Google Gemini Developer API using `gemini-2.5-flash-lite`.
+- Uses the REST `generateContent` endpoint.
+- Supports text questions, local text context and one optional still image.
+- API key is read only by the serverless function; it is never exposed to the browser.
+- Requests require explicit user consent and are protected by Upstash rate limiting.
+
+## Required environment variables
+- `GEMINI_API_KEY`
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
+
+No OpenAI key or model variable is required.
+
+## Configure
+Create a Gemini API key in Google AI Studio and a Redis database in Upstash. Add the three values to the Vercel project environment settings for each deployment environment. Do not commit secrets.
+
+## Free-tier and privacy notes
+Gemini API free-tier availability, quotas, model access and data-use terms are controlled by Google and can change. The free tier is suitable for development/testing, not a guarantee of unlimited production usage. Review Google's current terms before sending sensitive information. User-approved still images and question/context are sent to Google; local OCR, object detection and reading remain local.
+
+## Validation
+- [x] Server-side Gemini REST integration.
+- [x] Text and optional image input support.
+- [x] Existing origin check and Upstash rate limiting retained.
+- [x] API key remains server-side.
+- [ ] GitHub Actions typecheck and production build pass.
+- [ ] Verify text-only request.
+- [ ] Verify optional still-image request.
+- [ ] Verify invalid key, quota and safety-block responses.
