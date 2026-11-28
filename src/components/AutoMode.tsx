@@ -55,6 +55,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const timerRef = useRef<number | null>(null)
+  const recognitionRestartRef = useRef<number | null>(null)
+  const listeningWantedRef = useRef(false)
   const recognitionRef = useRef<RecognitionLike | null>(null)
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
@@ -73,6 +75,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       speechEnabledRef.current = true
       setSpeechEnabled(true)
       window.speechSynthesis?.resume()
+      speakText('Auto Mode activated. Sarbee See is opening the camera and will describe what it captures.')
       void startCamera()
     }
   }, [autoStart])
@@ -85,6 +88,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   useEffect(() => () => {
     activeRef.current = false
     if (timerRef.current !== null) window.clearInterval(timerRef.current)
+    listeningWantedRef.current = false
+    if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
     recognitionRef.current?.stop()
     streamRef.current?.getTracks().forEach(track => track.stop())
     stopSpeaking()
@@ -96,7 +101,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     const video = videoRef.current
     video.srcObject = streamRef.current
     void video.play().then(() => {
-      setStatus('Camera ready. SabiSee is analysing the scene on this device.')
+      setStatus('Camera ready. Sarbee See is analysing the scene and listening for your voice.')
       void observe()
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
@@ -116,7 +121,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       pausedRef.current = false
       setPaused(false)
       setActive(true)
-      setStatus('Camera permission granted. Preparing local visual understanding…')
+      setStatus('Camera permission granted. Preparing visual understanding and voice conversation…')
+      startVoiceCommands()
     } catch {
       setStatus('Camera permission was denied or unavailable. Allow camera access in browser settings and try again.')
     }
@@ -154,14 +160,14 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           setStatus(change)
           if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            if (speechEnabledRef.current) speakText(change)
+            if (speechEnabledRef.current) speakText(`Object captured. ${change} ${summary}`)
           }
         } else {
           // Speak the first observation even when no supported object is recognised.
           // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          if (speechEnabledRef.current) speakText(summary)
+          if (speechEnabledRef.current) speakText(`Object captured. Here is what I can see. ${summary}`)
         }
         lastDetectionRef.current = signature
       } else {
@@ -319,44 +325,73 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     setQuestion('')
   }
 
-  function toggleVoiceCommands() {
+  function startVoiceCommands() {
     const Recognition = (window as RecognitionWindow).SpeechRecognition ?? (window as RecognitionWindow).webkitSpeechRecognition
     if (!Recognition) {
       setStatus('Voice commands are not supported by this browser. Use the on-screen question field and controls instead.')
       return
     }
-    if (micOn) {
-      recognitionRef.current?.stop()
-      setMicOn(false)
-      return
-    }
+    if (listeningWantedRef.current) return
+    listeningWantedRef.current = true
     try {
       const recognition = new Recognition()
       recognition.lang = 'en-NG'
-      recognition.continuous = false
+      recognition.continuous = true
       recognition.interimResults = false
       recognition.onresult = event => {
-        const transcript = event.results[event.resultIndex]?.[0]?.transcript ?? ''
-        const command = transcript.toLowerCase()
-        if (command.includes('pause')) setPause(true)
-        else if (command.includes('resume') || command.includes('continue')) setPause(false)
-        else if (command.includes('stop camera') || command.includes('exit')) stopCamera()
-        else answerQuestion(transcript)
+        for (let index = event.resultIndex; index < event.results.length; index++) {
+          const result = event.results[index]
+          if (!result.isFinal) continue
+          const transcript = result[0]?.transcript?.trim() ?? ''
+          if (!transcript) continue
+          const command = transcript.toLowerCase()
+          if (command.includes('pause')) setPause(true)
+          else if (command.includes('resume') || command.includes('continue')) setPause(false)
+          else if (command.includes('stop camera') || command.includes('exit auto mode')) stopCamera()
+          else answerQuestion(transcript)
+        }
       }
-      recognition.onerror = event => setStatus(`Voice input issue: ${event.error}. Use the question field as a fallback.`)
-      recognition.onend = () => setMicOn(false)
+      recognition.onerror = event => {
+        setStatus(`Voice input issue: ${event.error}. I will keep visual assistance running; use the voice button to retry if needed.`)
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') listeningWantedRef.current = false
+      }
+      recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return
+        if (listeningWantedRef.current && activeRef.current && !pausedRef.current) {
+          recognitionRestartRef.current = window.setTimeout(() => {
+            try { recognition.start() } catch { setMicOn(false) }
+          }, 600)
+        } else {
+          setMicOn(false)
+        }
+      }
       recognitionRef.current = recognition
       recognition.start()
       setMicOn(true)
-      setStatus('Listening for one voice command. Microphone permission is controlled by your browser.')
+      setStatus('I am listening. Speak naturally; you can ask about the camera view or say pause, resume, or stop camera.')
     } catch {
-      setStatus('Could not start voice input. Use the on-screen controls instead.')
+      listeningWantedRef.current = false
+      setMicOn(false)
+      setStatus('Could not start voice input. Use the voice button or on-screen question field instead.')
+    }
+  }
+
+  function toggleVoiceCommands() {
+    if (listeningWantedRef.current) {
+      listeningWantedRef.current = false
+      if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
+      recognitionRestartRef.current = null
+      recognitionRef.current?.stop()
+      setMicOn(false)
+      setStatus('Voice listening paused. Tap the voice button to talk again.')
+    } else {
+      startVoiceCommands()
     }
   }
 
   return <section className="workspace vision-workspace">
     <div className="section-heading">
-      <div><div className="eyebrow"><Eye size={14}/> SABISee LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
+      <div><div className="eyebrow"><Eye size={14}/> SARBEE SEE LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
       <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
     </div>
     <p className="lead">Explore a live view with local object recognition, approximate object positions and colour cues, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
@@ -371,7 +406,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
         </>}
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Tap to speak'}</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
         <button className="button secondary" onClick={() => void observe()} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No scene description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
