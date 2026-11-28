@@ -36,3 +36,13 @@ export async function listDocuments(): Promise<SavedDocument[]> {
   db.close()
   return documents
 }
+export async function deleteDocument(id: string) {
+  const db = await openDatabase()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    tx.objectStore(STORE).delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('Could not delete reading.'))
+  })
+  db.close()
+}
