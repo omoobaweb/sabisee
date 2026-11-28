@@ -27,3 +27,18 @@
 
 /* Phase 9: portable library backups */
 .library-backup-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 20px}.library-backup-actions .button{min-height:42px}@media(max-width:480px){.library-backup-actions{display:grid;grid-template-columns:1fr 1fr}.library-backup-actions .button{padding:10px 8px;font-size:13px}}
+
+
+/* Online-first connectivity and accessible launch experience */
+.connection-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid #36527e;border-radius:999px;background:#0d2042;color:#dce8fb;font-size:12px;font-weight:700;white-space:nowrap}
+.connection-dot{width:8px;height:8px;border-radius:50%;background:#48c78e;box-shadow:0 0 8px #48c78e66}
+.connection-dot.offline{background:#e0a34a;box-shadow:0 0 8px #e0a34a66}
+.welcome-prompt{margin:24px 0 28px;padding:22px;border:1px solid #6d83ad;border-left:5px solid #f4c84b;border-radius:18px;background:#10264a;box-shadow:0 14px 38px #0003}
+.welcome-prompt h2{font:800 clamp(23px,3.5vw,32px)/1.2 Manrope,sans-serif;color:#fff;margin:12px 0}
+.welcome-prompt p{max-width:720px;color:#d0dcf0;line-height:1.7;margin:0}
+.welcome-prompt-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}
+.welcome-prompt-actions .button{min-height:48px}
+.text-button{background:transparent;border-color:transparent;color:#f4d36f}
+.button:focus-visible,.action-card:focus-visible,.bottom-nav button:focus-visible{outline:3px solid #f4c84b;outline-offset:4px}
+button,.action-card{touch-action:manipulation}
+@media(max-width:560px){.topbar{gap:8px}.connection-pill{font-size:10px;padding:7px 9px}.top-caption{font-size:9px;letter-spacing:1px}.welcome-prompt{padding:17px}.welcome-prompt-actions{display:grid;grid-template-columns:1fr}.welcome-prompt-actions .button{width:100%}}
