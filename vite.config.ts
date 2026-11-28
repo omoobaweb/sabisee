@@ -40,7 +40,7 @@ export default defineConfig({
             }
           },
           {
-            urlPattern: /\/assets\/.*\\.(?:wasm|mjs)$/,
+            urlPattern: /\/assets\/.*\.(?:wasm|mjs)$/,
             handler: 'CacheFirst',
             options: {
               cacheName: 'sabisee-onnx-runtime-assets',
