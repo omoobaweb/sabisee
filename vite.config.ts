@@ -40,7 +40,7 @@ export default defineConfig({
             }
           },
           {
-            urlPattern: /^https:\/\/huggingface\\.co\\/onnxmodelzoo\\/ssd_mobilenet_v1_12-int8\\/resolve\\/main\\/ssd_mobilenet_v1_12-int8\\.onnx$/,
+            urlPattern: 'https://huggingface.co/onnxmodelzoo/ssd_mobilenet_v1_12-int8/resolve/main/ssd_mobilenet_v1_12-int8.onnx',
             handler: 'CacheFirst',
             options: {
               cacheName: 'sabisee-onnx-vision-model',
