@@ -52,11 +52,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return reply(res, 405, { error: 'Use POST for cloud assistance.' })
   }
 
-  const origin = req.headers.origin
-  const host = req.headers['x-forwarded-host'] || req.headers.host
+  const originHeader = req.headers.origin
+  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host
+  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
+  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader
   if (origin && host) {
     try {
-      if (new URL(origin).host !== (Array.isArray(host) ? host[0] : host)) {
+      if (new URL(origin).host !== host) {
         return reply(res, 403, { error: 'This request origin is not allowed.' })
       }
     } catch {
