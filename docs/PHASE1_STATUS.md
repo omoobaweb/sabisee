@@ -1,40 +1,53 @@
-# Phase 1 — Foundation status
+# Phase 1 — Core reading experience
 
-Last checked: 2026-11-28
+Last updated: 2026-11-28
 
-## Source committed to GitHub
+## Implementation checklist
 
-- React + TypeScript + Vite application entry point and configuration
-- SabiSee responsive navy / royal-blue / golden-yellow interface
-- Home, reader, local library and accessibility settings views
-- User-initiated camera capture with upload fallback and permission handling
-- Tesseract.js OCR integration with progress reporting
-- Browser text-to-speech with play, pause, resume, stop and speed controls
-- IndexedDB document save and retrieval
-- PWA manifest and service-worker plugin configuration
-- Reduced-motion and keyboard focus styles
+- [x] React + TypeScript + Vite project structure committed to GitHub
+- [x] Responsive SabiSee navy / royal-blue / golden-yellow interface
+- [x] Home, reader, local library and accessibility settings screens
+- [x] User-triggered spoken welcome guide
+- [x] Camera capture with explicit permission and image-upload fallback
+- [x] On-device English OCR using Tesseract.js with progress feedback
+- [x] Editable OCR output and paste-in text
+- [x] Speech playback: play, pause, resume, stop and speed control
+- [x] Long text divided into smaller speech utterances
+- [x] IndexedDB save and retrieve for readings
+- [x] PWA manifest and app-shell service-worker caching
+- [x] Runtime cache rules for OCR worker, core and English traineddata assets
+- [x] Keyboard focus styling and reduced-motion support
+- [x] GitHub Actions workflow for dependency install, typecheck and production build
 
-## Verification status
+## Automated verification
 
-- [ ] Dependencies installed successfully
-- [ ] TypeScript check passed
-- [ ] Production build passed
-- [ ] PWA installation and offline behavior verified
-- [ ] Camera, OCR and speech tested on real devices
-- [ ] Accessibility tested with screen readers
+- [x] Dependencies install successfully in GitHub Actions
+- [x] TypeScript check passed on commit `749035a054df35e8763c645cfb0add36fde25bee`
+- [x] Production build passed on commit `5d1c6f749c94ac23fc4455ce05ea06a171f40872`
+- [ ] Final workflow run for the latest welcome/font changes completes successfully
 
-## Current limitation
+Workflow: https://github.com/omoobaweb/sabisee/actions
 
-The application source is now committed to the GitHub repository, but dependencies have not yet been installed and the project has not passed TypeScript or production-build verification. OCR language assets and fonts may require network access on first use; fully offline first-run behavior is not yet verified.
+## Release validation still required
 
-## Next work
+These checks require actual supported devices and browsers; they must not be marked complete based on a CI build alone.
 
-1. Install dependencies and run typecheck/build.
-2. Fix any compiler or bundler errors.
-3. Cache OCR language assets and verify offline OCR after first setup.
-4. Add tests and CI build checks.
-5. Validate on Android, iOS and desktop screen readers.
+- [ ] Install PWA and launch it from home screen on Android
+- [ ] Confirm first OCR run downloads assets, then disconnect network and repeat OCR
+- [ ] Confirm camera permission prompt, capture, cancel and upload fallback
+- [ ] Confirm TTS voices, pause/resume/stop and long-text playback
+- [ ] Confirm IndexedDB readings survive app restart
+- [ ] Test keyboard-only navigation and visible focus
+- [ ] Test with TalkBack, VoiceOver and NVDA
+- [ ] Test on low-end Android device and constrained network
 
 ## Scope boundary
 
-Core reading experience first. Auto Mode, live visual understanding and optional cloud AI remain deferred. Camera and microphone access must require explicit permission; browser/device support needs feature detection and accessible fallbacks.
+Phase 1 is the core reader only. Auto Mode, live visual understanding, microphone-based conversation and optional cloud AI remain deferred. Camera access is user initiated. Phase 1 does not request microphone permission or transmit images to a cloud service.
+
+## Known constraints
+
+- OCR currently supports English only.
+- OCR assets need to be downloaded once before they can be reused offline.
+- Browser speech voices, camera APIs, PWA behavior and storage retention vary by device.
+- OCR quality depends on the source image and is not guaranteed.
