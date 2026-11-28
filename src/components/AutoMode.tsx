@@ -363,7 +363,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       }
       recognition.onend = () => {
         if (recognitionRef.current !== recognition) return
-        if (listeningWantedRef.current && activeRef.current && !pausedRef.current) {
+        if (listeningWantedRef.current && activeRef.current) {
           recognitionRestartRef.current = window.setTimeout(() => {
             try { recognition.start() } catch { setMicOn(false) }
           }, 600)
