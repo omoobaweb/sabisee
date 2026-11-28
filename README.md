@@ -110,3 +110,8 @@ Phase 7 adds local, extractive reading insights to the Reader. Users can generat
 ## Phase 8 — Reading Library Management
 
 Phase 8 improves the local library with title-and-content search, saved-document deletion, and stable document IDs so editing and saving an opened reading updates the existing IndexedDB record instead of creating duplicates. All library operations remain local to the browser. Deletion is immediate; users should retain another copy of important material before deleting it.
+
+
+## Phase 9 — Portable Library Backup
+
+Phase 9 adds a versioned JSON backup export and restore flow for the local reading library. Users can export their saved readings to a file and restore them later on the same or another browser/device. Restore merges by document ID: matching IDs are updated and other records are retained. Backups are user-managed files and are not uploaded to SabiSee. Keep backup files private because they contain the full text of saved readings.
