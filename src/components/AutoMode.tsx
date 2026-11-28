@@ -246,6 +246,15 @@ export default function AutoMode({ onExit }: Props) {
   function answerQuestion(value = question) {
     const q = value.trim().toLowerCase()
     if (!q) return
+    if (q.includes('currency') || q.includes('money') || q.includes('naira') || q.includes('banknote') || q.includes('bank note')) {
+      const answer = visibleText
+        ? `The local text reader found: ${visibleText}. I cannot verify that this is genuine currency, reliably identify a denomination, or check whether a note is counterfeit.`
+        : 'I cannot reliably identify currency notes. You can choose Read text in view to hear visible printed words or numbers, but verify any denomination independently.'
+      setStatus(answer)
+      speakText(answer)
+      setQuestion('')
+      return
+    }
     if (q.includes('read') || q.includes('text') || q.includes('say') || q.includes('written')) {
       void readTextInView()
       setQuestion('')
@@ -254,6 +263,8 @@ export default function AutoMode({ onExit }: Props) {
     let answer = lastSummary || 'I have not identified anything in the current view yet.'
     if (q.includes('change') || q.includes('different') || q.includes('new')) {
       answer = lastChange
+    } else if (q.includes('colour') || q.includes('color')) {
+      answer = `The central part of the view appears mostly ${lastColour.toLowerCase()}. This is a rough scene-colour estimate, not the colour of a specific object.`
     } else if (q.includes('how many') || q.includes('count')) {
       const counts = objects.reduce<Record<string, number>>((acc, item) => {
         acc[item.class] = (acc[item.class] ?? 0) + 1
