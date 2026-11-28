@@ -40,7 +40,7 @@ export default defineConfig({
             }
           },
           {
-            urlPattern: /^https:\/\/storage\.googleapis\.com\/tfhub-lite-models\//,
+            urlPattern: /^https:\/\/storage\.googleapis\.com\/tfjs-models\/savedmodel\//,
             handler: 'CacheFirst',
             options: {
               cacheName: 'sabisee-vision-model',
