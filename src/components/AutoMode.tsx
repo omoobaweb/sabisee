@@ -62,6 +62,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
   const autoStartAttemptedRef = useRef(false)
+  const speechEnabledRef = useRef(false)
 
   useEffect(() => {
     if (autoStart && !autoStartAttemptedRef.current) {
@@ -145,14 +146,14 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           setStatus(change)
           if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            if (speechEnabled) speakText(change)
+            if (speechEnabledRef.current) speakText(change)
           }
         } else {
           // Speak the first observation even when no supported object is recognised.
           // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          if (speechEnabled) speakText(summary)
+          if (speechEnabledRef.current) speakText(summary)
         }
         lastDetectionRef.current = signature
       } else {
@@ -183,6 +184,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     try {
       // Run from a direct user action so browsers can unlock speech playback.
       window.speechSynthesis?.resume()
+      speechEnabledRef.current = true
       setSpeechEnabled(true)
       const message = lastSummary || 'Spoken descriptions are enabled. I will describe the camera view as it changes.'
       speakText(message)
