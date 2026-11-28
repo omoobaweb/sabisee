@@ -83,7 +83,7 @@ Phase 3 extends Auto Mode with local English OCR of a user-selected camera frame
 
 ## Phase 4 — Optional Cloud AI
 
-Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint requires Upstash Redis rate-limit configuration and fails closed if the protection service is unavailable. Local OCR, object detection and reading remain available without cloud AI. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
+Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint uses Google's Gemini API (`gemini-2.5-flash-lite`) and requires a Gemini API key plus Upstash Redis rate-limit configuration; it fails closed if the protection service is unavailable. Required environment variables: `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN`. The Gemini free tier has usage limits and may change. Local OCR, object detection and reading remain available without cloud AI. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
 
 
 ## Phase 5 — Expanded Local Visual Understanding
