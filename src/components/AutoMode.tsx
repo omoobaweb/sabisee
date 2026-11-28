@@ -1,24 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X } from 'lucide-react'
+import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X, ScanText } from 'lucide-react'
 import { detectObjects, type DetectedObject } from '../lib/vision'
+import { recogniseText } from '../lib/ocr'
 import { speakText, stopSpeaking } from '../lib/speech'
 
 type Props = { onExit: () => void }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
 type RecognitionEvent = { resultIndex: number; results: ArrayLike<RecognitionResult> }
 type RecognitionLike = {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
+  lang: string; continuous: boolean; interimResults: boolean
   onresult: ((event: RecognitionEvent) => void) | null
   onerror: ((event: { error: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
+  onend: (() => void) | null; start: () => void; stop: () => void
 }
 type RecognitionWindow = Window & {
   SpeechRecognition?: new () => RecognitionLike
   webkitSpeechRecognition?: new () => RecognitionLike
+}
+
+function positionOf(item: DetectedObject, width: number) {
+  const centre = item.bbox[0] + item.bbox[2] / 2
+  return centre < width / 3 ? 'left' : centre > width * 2 / 3 ? 'right' : 'centre'
+}
+function describe(items: DetectedObject[], width: number) {
+  if (!items.length) return 'I cannot confidently identify familiar objects in the current view.'
+  return `I can identify ${items.slice(0, 6).map(item => `${item.class} near the ${positionOf(item, width)}`).join(', ')}.`
+}
+function canvasBlob(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.92)
+  })
 }
 
 export default function AutoMode({ onExit }: Props) {
@@ -29,14 +40,19 @@ export default function AutoMode({ onExit }: Props) {
   const [status, setStatus] = useState('Start the camera to begin live visual assistance.')
   const [objects, setObjects] = useState<DetectedObject[]>([])
   const [lastSummary, setLastSummary] = useState('')
+  const [lastChange, setLastChange] = useState('No scene changes have been recorded yet.')
+  const [visibleText, setVisibleText] = useState('')
   const [question, setQuestion] = useState('')
+  const [lastObservedAt, setLastObservedAt] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const timerRef = useRef<number | null>(null)
   const recognitionRef = useRef<RecognitionLike | null>(null)
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
   const activeRef = useRef(false)
+  const pausedRef = useRef(false)
   const busyRef = useRef(false)
 
   useEffect(() => {
@@ -44,55 +60,83 @@ export default function AutoMode({ onExit }: Props) {
     document.addEventListener('visibilitychange', handleVisibility)
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [])
-
   useEffect(() => () => {
     activeRef.current = false
-    if (timerRef.current) window.clearInterval(timerRef.current)
+    if (timerRef.current !== null) window.clearInterval(timerRef.current)
     recognitionRef.current?.stop()
     streamRef.current?.getTracks().forEach(track => track.stop())
     stopSpeaking()
   }, [])
 
+  // Attach after React mounts the video element. The preview is conditional on active.
+  useEffect(() => {
+    if (!active || !videoRef.current || !streamRef.current) return
+    const video = videoRef.current
+    video.srcObject = streamRef.current
+    void video.play().then(() => {
+      setStatus('Camera ready. SabiSee is analysing the scene on this device.')
+      void observe()
+    }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
+  }, [active])
+
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setStatus('Camera is not supported in this browser. Try a recent browser or use the Reader upload feature.')
+      setStatus('Camera is not supported in this browser. Use Scan a page or upload an image from the Reader.')
       return
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+        audio: false
+      })
       streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
-      }
       activeRef.current = true
+      pausedRef.current = false
+      setPaused(false)
       setActive(true)
-      setStatus('Camera is active. Loading local object recognition…')
-      void observe()
+      setStatus('Camera permission granted. Preparing local visual understanding…')
     } catch {
       setStatus('Camera permission was denied or unavailable. Allow camera access in browser settings and try again.')
     }
   }
 
   async function observe() {
-    if (!activeRef.current || paused || busyRef.current || !videoRef.current || videoRef.current.readyState < 2) return
+    const video = videoRef.current
+    if (!activeRef.current || pausedRef.current || busyRef.current || !video || video.readyState < 2) return
     busyRef.current = true
     setBusy(true)
     try {
-      const found = await detectObjects(videoRef.current, setStatus)
+      const found = await detectObjects(video, setStatus)
       if (!activeRef.current) return
       setObjects(found)
-      const labels = [...new Set(found.map(item => item.class))]
-      const summary = labels.length ? `I can see ${labels.join(', ')}.` : 'I cannot confidently identify any familiar objects in view.'
+      const summary = describe(found, video.videoWidth || 1)
       setLastSummary(summary)
-      const signature = labels.sort().join('|')
-      if (signature && signature !== lastDetectionRef.current) {
-        lastDetectionRef.current = signature
-        setStatus(summary)
-        if (signature !== lastSpokenRef.current) {
+      setLastObservedAt(new Date().toLocaleTimeString())
+      const signature = found.map(item => item.class).sort().join('|')
+      if (signature !== lastDetectionRef.current) {
+        if (lastDetectionRef.current) {
+          const previous = lastDetectionRef.current.split('|').filter(Boolean)
+          const current = signature.split('|').filter(Boolean)
+          const added = current.filter(label => !previous.includes(label))
+          const removed = previous.filter(label => !current.includes(label))
+          const parts: string[] = []
+          if (added.length) parts.push(`newly detected ${added.join(', ')}`)
+          if (removed.length) parts.push(`no longer detected ${removed.join(', ')}`)
+          const change = parts.length ? `Scene update: ${parts.join('; ')}.` : 'The recognised object mix has changed.'
+          setLastChange(change)
+          setStatus(change)
+          if (signature && signature !== lastSpokenRef.current) {
+            lastSpokenRef.current = signature
+            speakText(change)
+          }
+        } else if (signature) {
+          setStatus(summary)
           lastSpokenRef.current = signature
           speakText(summary)
         }
+        lastDetectionRef.current = signature
+      } else {
+        setStatus(summary)
       }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Visual recognition is unavailable on this device.')
@@ -104,49 +148,105 @@ export default function AutoMode({ onExit }: Props) {
 
   useEffect(() => {
     if (!active || paused) {
-      if (timerRef.current) window.clearInterval(timerRef.current)
+      if (timerRef.current !== null) window.clearInterval(timerRef.current)
       timerRef.current = null
       return
     }
-    timerRef.current = window.setInterval(() => void observe(), 3000)
-    return () => { if (timerRef.current) window.clearInterval(timerRef.current); timerRef.current = null }
+    timerRef.current = window.setInterval(() => void observe(), 4000)
+    return () => {
+      if (timerRef.current !== null) window.clearInterval(timerRef.current)
+      timerRef.current = null
+    }
   }, [active, paused])
 
   function stopCamera() {
     activeRef.current = false
-    if (timerRef.current) window.clearInterval(timerRef.current)
+    pausedRef.current = false
+    if (timerRef.current !== null) window.clearInterval(timerRef.current)
     timerRef.current = null
+    recognitionRef.current?.stop()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
-    recognitionRef.current?.stop()
+    if (videoRef.current) videoRef.current.srcObject = null
     setMicOn(false)
     setActive(false)
     setPaused(false)
     stopSpeaking()
     setStatus('Camera stopped. Your camera session has ended.')
   }
-
   function togglePause() {
-    setPaused(value => {
-      const next = !value
-      if (next) { stopSpeaking(); setStatus('Auto Mode paused. Camera preview remains visible until you stop the session.') }
-      else setStatus('Auto Mode resumed.')
-      return next
-    })
+    const next = !pausedRef.current
+    pausedRef.current = next
+    setPaused(next)
+    if (next) {
+      stopSpeaking()
+      setStatus('Visual analysis paused. Camera preview remains visible until you stop the session.')
+    } else {
+      setStatus('Visual analysis resumed.')
+      void observe()
+    }
   }
 
-  function askQuestion(value = question) {
+  async function readTextInView() {
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    if (!activeRef.current || !video || !canvas || video.readyState < 2 || busyRef.current) {
+      setStatus('Wait for the camera preview to be ready, then try reading the text again.')
+      return
+    }
+    busyRef.current = true
+    setBusy(true)
+    setStatus('Reading visible text locally. Keep the camera steady…')
+    try {
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Text capture is not available in this browser.')
+      context.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const text = await recogniseText(await canvasBlob(canvas))
+      if (!activeRef.current) return
+      if (!text) {
+        setStatus('I could not read clear text. Move closer, improve the lighting, and hold the camera steady.')
+        return
+      }
+      setVisibleText(text)
+      setStatus('Text recognised on this device. Review it below or listen to it.')
+      speakText(text)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Text recognition failed. Try another view.')
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  function answerQuestion(value = question) {
     const q = value.trim().toLowerCase()
     if (!q) return
-    let answer = lastSummary || 'I have not identified anything yet.'
-    if (q.includes('how many')) {
-      const counts = objects.reduce<Record<string, number>>((acc, item) => { acc[item.class] = (acc[item.class] ?? 0) + 1; return acc }, {})
-      answer = Object.keys(counts).length ? Object.entries(counts).map(([name, count]) => `${count} ${name}${count > 1 ? 's' : ''}`).join(', ') : 'I cannot count any recognised objects right now.'
+    if (q.includes('read') || q.includes('text') || q.includes('say') || q.includes('written')) {
+      void readTextInView()
+      setQuestion('')
+      return
+    }
+    let answer = lastSummary || 'I have not identified anything in the current view yet.'
+    if (q.includes('change') || q.includes('different') || q.includes('new')) {
+      answer = lastChange
+    } else if (q.includes('how many') || q.includes('count')) {
+      const counts = objects.reduce<Record<string, number>>((acc, item) => {
+        acc[item.class] = (acc[item.class] ?? 0) + 1
+        return acc
+      }, {})
+      answer = Object.keys(counts).length
+        ? Object.entries(counts).map(([name, count]) => `${count} ${name}${count > 1 ? 's' : ''}`).join(', ')
+        : 'I cannot count any recognised objects right now.'
     } else if (q.includes('where') || q.includes('position') || q.includes('left') || q.includes('right')) {
       const width = videoRef.current?.videoWidth ?? 1
-      answer = objects.length ? objects.map(item => `${item.class} near the ${item.bbox[0] + item.bbox[2] / 2 < width / 3 ? 'left' : item.bbox[0] + item.bbox[2] / 2 > width * 2 / 3 ? 'right' : 'centre'}`).join('; ') : 'I cannot locate recognised objects right now.'
-    } else if (q.includes('read')) answer = 'To read printed text, exit Auto Mode and use Scan a page in the Reader.'
-    else if (q.includes('safe') || q.includes('walk') || q.includes('cross')) answer = 'I cannot assess whether it is safe to move or cross. Please use your usual mobility aid and trusted navigation support.'
+      answer = objects.length ? objects.slice(0, 6).map(item => `${item.class} near the ${positionOf(item, width)}`).join('; ') : 'I cannot locate recognised objects right now.'
+    } else if (q.includes('safe') || q.includes('walk') || q.includes('cross') || q.includes('obstacle') || q.includes('danger')) {
+      answer = 'I cannot reliably identify hazards or decide whether a route is safe. Please use your usual mobility aid and trusted navigation support.'
+    } else if (q.includes('describe') || q.includes('see') || q.includes('view')) {
+      answer = lastSummary || answer
+    }
     setStatus(answer)
     speakText(answer)
     setQuestion('')
@@ -171,25 +271,28 @@ export default function AutoMode({ onExit }: Props) {
       recognition.onresult = event => {
         const transcript = event.results[event.resultIndex]?.[0]?.transcript ?? ''
         const command = transcript.toLowerCase()
-        if (command.includes('pause')) setPaused(true)
-        else if (command.includes('resume') || command.includes('continue')) setPaused(false)
+        if (command.includes('pause')) togglePause()
+        else if (command.includes('resume') || command.includes('continue')) togglePause()
         else if (command.includes('stop camera') || command.includes('exit')) stopCamera()
-        else askQuestion(transcript)
+        else answerQuestion(transcript)
       }
       recognition.onerror = event => setStatus(`Voice input issue: ${event.error}. Use the question field as a fallback.`)
       recognition.onend = () => setMicOn(false)
       recognitionRef.current = recognition
       recognition.start()
       setMicOn(true)
-      setStatus('Listening for one voice command. Microphone access is controlled by your browser.')
+      setStatus('Listening for one voice command. Microphone permission is controlled by your browser.')
     } catch {
       setStatus('Could not start voice input. Use the on-screen controls instead.')
     }
   }
 
   return <section className="workspace vision-workspace">
-    <div className="section-heading"><div><div className="eyebrow"><Eye size={14}/> SABISee LIVE VISION</div><h1>Auto Mode.</h1></div><button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button></div>
-    <p className="lead">Point your camera at a scene. SabiSee recognises common objects locally and describes changes aloud. Keep your device in the foreground.</p>
+    <div className="section-heading">
+      <div><div className="eyebrow"><Eye size={14}/> SABISee LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
+      <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
+    </div>
+    <p className="lead">Explore a live view with local object recognition, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
     <div className="vision-layout">
       <div className="vision-preview">
         {active ? <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for visual assistance"/> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
@@ -200,18 +303,32 @@ export default function AutoMode({ onExit }: Props) {
           <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
         </>}
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Tap to speak'}</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Tap to speak'}</button>
         <button className="button secondary" onClick={() => void observe()} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
+        <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No scene description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
       </div>
     </div>
-    <div className="vision-status" role="status" aria-live="polite"><strong>What SabiSee sees</strong><p>{status}</p>{busy && <small>Analysing a camera frame…</small>}</div>
-    <div className="detected-list"><strong>Recognised objects</strong>{objects.length ? objects.map((item, index) => <span key={`${item.class}-${index}`}>{item.class} · {Math.round(item.score * 100)}%</span>) : <small>No objects recognised yet.</small>}</div>
-    <form className="vision-question" onSubmit={event => { event.preventDefault(); askQuestion() }}>
+    <div className="vision-status" role="status" aria-live="polite">
+      <strong>What SabiSee sees</strong><p>{status}</p>
+      {busy && <small>Analysing locally…</small>}
+      {lastObservedAt && <small>Last object observation: {lastObservedAt}</small>}
+    </div>
+    <div className="detected-list">
+      <strong>Recognised objects</strong>
+      {objects.length ? objects.map((item, index) => <span key={`${item.class}-${index}`}>{item.class} · {Math.round(item.score * 100)}%</span>) : <small>No objects recognised yet.</small>}
+    </div>
+    <div className="vision-status"><strong>Scene changes</strong><p>{lastChange}</p></div>
+    <div className="vision-text-panel">
+      <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
+      {visibleText ? <p>{visibleText}</p> : <small>Choose “Read text in view” to recognise nearby printed or displayed English text.</small>}
+    </div>
+    <form className="vision-question" onSubmit={event => { event.preventDefault(); answerQuestion() }}>
       <label htmlFor="vision-question">Ask about the current view</label>
-      <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What can you see? How many chairs?"/><button className="button primary-button" type="submit" disabled={!active || !question.trim()}>Ask</button></div>
-      <small>Answers are limited to objects recognised in the current camera view. This is not a navigation or safety system.</small>
+      <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What can you see? What changed? Read the text."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim()}>Ask</button></div>
+      <small>Questions are answered using detected object labels and text recognised from a frame. This is not unrestricted AI scene understanding.</small>
     </form>
-    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device. This phase does not send video or images to a cloud service. Do not rely on object detection to cross roads, avoid hazards or navigate independently.</p></div>
+    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device. Text recognition uses the existing local OCR engine. No images or video are uploaded to a cloud service. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
+    <canvas ref={canvasRef} hidden/>
   </section>
 }
