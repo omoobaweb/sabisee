@@ -87,10 +87,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const parts: Array<Record<string, unknown>> = [
-    { text: `User question: ${question}${context ? `\\n\\nOn-device observations supplied by SabiSee (may be incomplete):\\n${context}` : ''}` }
+    { text: `User question: ${question}${context ? `\n\nOn-device observations supplied by SabiSee (may be incomplete):\n${context}` : ''}` }
   ]
   if (imageDataUrl) {
-    const match = imageDataUrl.match(/^data:(image\\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)
+    const match = imageDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)
     if (!match) return reply(res, 400, { error: 'The selected image is invalid.' })
     parts.push({ inline_data: { mime_type: match[1], data: match[2] } })
   }
