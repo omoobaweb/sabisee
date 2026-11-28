@@ -6,7 +6,7 @@ import { estimateCentralColour } from '../lib/scene'
 import { speakText, stopSpeaking } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 
-type Props = { onExit: () => void }
+type Props = { onExit: () => void; autoStart?: boolean }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
 type RecognitionEvent = { resultIndex: number; results: ArrayLike<RecognitionResult> }
 type RecognitionLike = {
@@ -37,7 +37,7 @@ function canvasBlob(canvas: HTMLCanvasElement) {
   })
 }
 
-export default function AutoMode({ onExit }: Props) {
+export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
   const [paused, setPaused] = useState(false)
   const [micOn, setMicOn] = useState(false)
@@ -60,6 +60,14 @@ export default function AutoMode({ onExit }: Props) {
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
+  const autoStartAttemptedRef = useRef(false)
+
+  useEffect(() => {
+    if (autoStart && !autoStartAttemptedRef.current) {
+      autoStartAttemptedRef.current = true
+      void startCamera()
+    }
+  }, [autoStart])
 
   useEffect(() => {
     const handleVisibility = () => { if (document.hidden && activeRef.current) stopCamera() }
