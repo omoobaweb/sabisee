@@ -46,3 +46,16 @@ export async function deleteDocument(id: string) {
   })
   db.close()
 }
+
+export async function importDocuments(documents: SavedDocument[]) {
+  const db = await openDatabase()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    const objectStore = tx.objectStore(STORE)
+    for (const document of documents) objectStore.put(document)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('Could not restore library backup.'))
+    tx.onabort = () => reject(tx.error ?? new Error('Library restore was cancelled.'))
+  })
+  db.close()
+}
