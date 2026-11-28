@@ -120,7 +120,7 @@ export default function App() {
           <button className="button secondary" onClick={declineAutoMode}>No, go to reading</button>
           <button className="button text-button" onClick={playWelcome}><Volume2 size={18}/> Hear welcome again</button>
         </div>
-      </div>
+      </div>}
       <div className="eyebrow"><span className="live-dot"/> YOUR READING COMPANION</div>
       <h1>See less.<br/><em>Understand more.</em></h1>
       <p className="lead">Turn printed words into a listening experience. Capture a page, let SabiSee read it, and follow along at your own pace.</p>
