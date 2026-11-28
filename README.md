@@ -95,3 +95,8 @@ The live scene summary now adds approximate upper/middle/lower and left/centre/r
 The model is still trained on COCO categories. It does **not** provide dedicated Nigerian banknote recognition, denomination verification, counterfeit detection, unrestricted scene understanding, reliable hazard detection, depth estimation or safe navigation. Colour is estimated from the average of the central image area and is not a per-object colour detector. Important text and financial information must be checked independently.
 
 See [Phase 5 status and device QA](docs/PHASE5_STATUS.md).
+
+
+## Phase 6 — Device Readiness and Accessibility Diagnostics
+
+Phase 6 adds a read-only Device Readiness panel under Accessibility settings. It checks secure-context, camera API, speech playback, voice-command API, IndexedDB, service-worker, WebAssembly and canvas availability. These checks do not request camera or microphone permission and do not send device data to a server. Results describe API availability only; they do not guarantee that permissions are granted, models are cached, or performance is sufficient. Unsupported features retain their existing on-screen or upload fallbacks where available. See [Phase 6 status and validation checklist](docs/PHASE6_STATUS.md).
