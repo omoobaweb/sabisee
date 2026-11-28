@@ -130,7 +130,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   async function observe() {
     const video = videoRef.current
-    if (!activeRef.current || pausedRef.current || busyRef.current || narrationBusyRef.current || !video || video.readyState < 2) return
+    if (!activeRef.current || pausedRef.current || busyRef.current || narrationBusyRef.current || window.speechSynthesis?.speaking || !video || video.readyState < 2) return
     busyRef.current = true
     setBusy(true)
     try {
@@ -161,20 +161,14 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           setStatus(change)
           if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            if (speechEnabledRef.current) {
-              narrationBusyRef.current = true
-              speakText(`Object captured. ${change} ${summary}`, 1, () => { narrationBusyRef.current = false })
-            }
+            speakSceneReport(`Object captured. ${change} ${summary}`)
           }
         } else {
           // Speak the first observation even when no supported object is recognised.
           // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          if (speechEnabledRef.current) {
-            narrationBusyRef.current = true
-            speakText(`Object captured. Here is what I can see. ${summary}`, 1, () => { narrationBusyRef.current = false })
-          }
+          speakSceneReport(`Object captured. Here is what I can see. ${summary}`)
         }
         lastDetectionRef.current = signature
       } else {
@@ -200,6 +194,17 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       timerRef.current = null
     }
   }, [active, paused])
+
+  function speakSceneReport(message: string) {
+    if (!speechEnabledRef.current) return
+    narrationBusyRef.current = true
+    try {
+      speakText(message, 1, () => { narrationBusyRef.current = false })
+    } catch {
+      narrationBusyRef.current = false
+      setStatus('I detected a scene, but spoken playback is unavailable. Check your browser audio settings.')
+    }
+  }
 
   function enableSpokenDescriptions() {
     try {
@@ -293,6 +298,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   }
 
   function answerQuestion(value = question) {
+    narrationBusyRef.current = false
     const q = value.trim().toLowerCase()
     if (!q) return
     if (q.includes('currency') || q.includes('money') || q.includes('naira') || q.includes('banknote') || q.includes('bank note')) {
