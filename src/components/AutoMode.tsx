@@ -174,8 +174,7 @@ export default function AutoMode({ onExit }: Props) {
     stopSpeaking()
     setStatus('Camera stopped. Your camera session has ended.')
   }
-  function togglePause() {
-    const next = !pausedRef.current
+  function setPause(next: boolean) {
     pausedRef.current = next
     setPaused(next)
     if (next) {
@@ -186,6 +185,7 @@ export default function AutoMode({ onExit }: Props) {
       void observe()
     }
   }
+  function togglePause() { setPause(!pausedRef.current) }
 
   async function readTextInView() {
     const video = videoRef.current
@@ -271,8 +271,8 @@ export default function AutoMode({ onExit }: Props) {
       recognition.onresult = event => {
         const transcript = event.results[event.resultIndex]?.[0]?.transcript ?? ''
         const command = transcript.toLowerCase()
-        if (command.includes('pause')) togglePause()
-        else if (command.includes('resume') || command.includes('continue')) togglePause()
+        if (command.includes('pause')) setPause(true)
+        else if (command.includes('resume') || command.includes('continue')) setPause(false)
         else if (command.includes('stop camera') || command.includes('exit')) stopCamera()
         else answerQuestion(transcript)
       }
