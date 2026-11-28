@@ -41,6 +41,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
   const [paused, setPaused] = useState(false)
   const [micOn, setMicOn] = useState(false)
+  const [speechEnabled, setSpeechEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Start the camera to begin live visual assistance.')
   const [objects, setObjects] = useState<DetectedObject[]>([])
@@ -142,14 +143,16 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           const change = parts.length ? `Scene update: ${parts.join('; ')}.` : 'The recognised object mix has changed.'
           setLastChange(change)
           setStatus(change)
-          if (signature && signature !== lastSpokenRef.current) {
+          if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            speakText(change)
+            if (speechEnabled) speakText(change)
           }
-        } else if (signature) {
+        } else {
+          // Speak the first observation even when no supported object is recognised.
+          // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          speakText(summary)
+          if (speechEnabled) speakText(summary)
         }
         lastDetectionRef.current = signature
       } else {
@@ -175,6 +178,19 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       timerRef.current = null
     }
   }, [active, paused])
+
+  function enableSpokenDescriptions() {
+    try {
+      // Run from a direct user action so browsers can unlock speech playback.
+      window.speechSynthesis?.resume()
+      setSpeechEnabled(true)
+      const message = lastSummary || 'Spoken descriptions are enabled. I will describe the camera view as it changes.'
+      speakText(message)
+      setStatus('Spoken descriptions enabled.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Speech playback is unavailable in this browser.')
+    }
+  }
 
   function stopCamera() {
     activeRef.current = false
@@ -341,6 +357,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? paused ? 'PAUSED' : 'CAMERA ACTIVE' : 'CAMERA OFF'}</div>
       </div>
       <div className="vision-controls">
+        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> {speechEnabled ? 'Voice descriptions on' : 'Enable spoken descriptions'}</button>
         {!active ? <button className="button primary-button" onClick={() => void startCamera()}><Camera size={18}/> Start camera</button> : <>
           <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
