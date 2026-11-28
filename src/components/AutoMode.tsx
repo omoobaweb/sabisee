@@ -37,6 +37,7 @@ export default function AutoMode({ onExit }: Props) {
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
   const activeRef = useRef(false)
+  const busyRef = useRef(false)
 
   useEffect(() => () => {
     activeRef.current = false
@@ -68,7 +69,8 @@ export default function AutoMode({ onExit }: Props) {
   }
 
   async function observe() {
-    if (!activeRef.current || paused || busy || !videoRef.current || videoRef.current.readyState < 2) return
+    if (!activeRef.current || paused || busyRef.current || !videoRef.current || videoRef.current.readyState < 2) return
+    busyRef.current = true
     setBusy(true)
     try {
       const found = await detectObjects(videoRef.current, setStatus)
@@ -89,6 +91,7 @@ export default function AutoMode({ onExit }: Props) {
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Visual recognition is unavailable on this device.')
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -191,7 +194,8 @@ export default function AutoMode({ onExit }: Props) {
           <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
         </>}
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Voice command'}</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Tap to speak'}</button>
+        <button className="button secondary" onClick={() => void observe()} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No scene description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
       </div>
     </div>
