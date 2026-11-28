@@ -61,6 +61,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
   const hasObservedRef = useRef(false)
+  const narrationBusyRef = useRef(false)
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
@@ -129,7 +130,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   async function observe() {
     const video = videoRef.current
-    if (!activeRef.current || pausedRef.current || busyRef.current || !video || video.readyState < 2) return
+    if (!activeRef.current || pausedRef.current || busyRef.current || narrationBusyRef.current || !video || video.readyState < 2) return
     busyRef.current = true
     setBusy(true)
     try {
@@ -142,7 +143,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       const summary = `${describe(found, video.videoWidth || 1, video.videoHeight || 1)} ${colourSummary}`
       setLastSummary(summary)
       setLastObservedAt(new Date().toLocaleTimeString())
-      const signature = found.map(item => `${item.class}:${positionOf(item, video.videoWidth || 1, video.videoHeight || 1)}`).sort().join('|')
+      // Compare object types and counts, not bounding-box positions: tiny camera/model jitters must not trigger repeated narration.
+      const signature = found.map(item => item.class).sort().join('|')
       if (!hasObservedRef.current || signature !== lastDetectionRef.current) {
         const isFirstObservation = !hasObservedRef.current
         hasObservedRef.current = true
@@ -159,14 +161,20 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           setStatus(change)
           if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            if (speechEnabledRef.current) speakText(`Object captured. ${change} ${summary}`)
+            if (speechEnabledRef.current) {
+              narrationBusyRef.current = true
+              speakText(`Object captured. ${change} ${summary}`, 1, () => { narrationBusyRef.current = false })
+            }
           }
         } else {
           // Speak the first observation even when no supported object is recognised.
           // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          if (speechEnabledRef.current) speakText(`Object captured. Here is what I can see. ${summary}`)
+          if (speechEnabledRef.current) {
+            narrationBusyRef.current = true
+            speakText(`Object captured. Here is what I can see. ${summary}`, 1, () => { narrationBusyRef.current = false })
+          }
         }
         lastDetectionRef.current = signature
       } else {
