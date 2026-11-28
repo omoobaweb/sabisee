@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from 'react'
+import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, Mic, ChevronLeft, Trash2, Save, Headphones } from 'lucide-react'
+import { recogniseText } from './lib/ocr'
+import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
+import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
+
+type Screen = 'home' | 'reader' | 'library' | 'settings'
+export default function App() {
+  const [screen, setScreen] = useState<Screen>('home')
+  const [text, setText] = useState('')
+  const [title, setTitle] = useState('Untitled reading')
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [message, setMessage] = useState('Ready when you are.')
+  const [rate, setRate] = useState(1)
+  const [large, setLarge] = useState(false)
+  const [contrast, setContrast] = useState(false)
+  const [docs, setDocs] = useState<SavedDocument[]>([])
+  const [cameraOn, setCameraOn] = useState(false)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => { void refreshDocs(); return () => { streamRef.current?.getTracks().forEach(t => t.stop()); stopSpeaking() } }, [])
+  async function refreshDocs() { try { setDocs(await listDocuments()) } catch { /* Storage may be unavailable in private browsing. */ } }
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) { setMessage('Camera is unavailable here. Please upload an image instead.'); fileRef.current?.click(); return }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      streamRef.current = stream
+      setCameraOn(true)
+      requestAnimationFrame(() => { if (videoRef.current) videoRef.current.srcObject = stream })
+      setMessage('Camera ready. Position the page and capture.')
+    } catch { setMessage('Camera permission was not granted. You can still upload a photo.'); fileRef.current?.click() }
+  }
+  function closeCamera() { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; setCameraOn(false) }
+  async function processImage(blob: Blob) {
+    setBusy(true); setProgress(0); setMessage('Reading the image on this device…')
+    try {
+      const result = await recogniseText(blob, setProgress)
+      if (!result) { setMessage('No text found. Try better lighting and a sharper image.'); return }
+      setText(result); setTitle('New reading'); setScreen('reader'); setMessage('Text extracted. You can listen or edit it.')
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'OCR failed. Try another image.') }
+    finally { setBusy(false) }
+  }
+  async function capture() {
+    const video = videoRef.current, canvas = canvasRef.current
+    if (!video || !canvas || !video.videoWidth) return
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight
+    canvas.getContext('2d')?.drawImage(video, 0, 0)
+    closeCamera()
+    canvas.toBlob(blob => { if (blob) void processImage(blob) }, 'image/jpeg', .92)
+  }
+  function upload(file?: File) { if (file) void processImage(file) }
+  async function saveCurrent() {
+    if (!text.trim()) return
+    const doc = { id: crypto.randomUUID(), title: title.trim() || 'Untitled reading', text, updatedAt: Date.now() }
+    try { await saveDocument(doc); await refreshDocs(); setMessage('Reading saved on this device.') }
+    catch { setMessage('Could not save locally in this browser.') }
+  }
+  function openDoc(doc: SavedDocument) { setTitle(doc.title); setText(doc.text); setScreen('reader') }
+  function play() { try { speakText(text, rate, () => setMessage('Finished reading.')); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
+  function back() { stopSpeaking(); closeCamera(); setScreen('home') }
+
+  return <main className={`app ${large ? 'large-text' : ''} ${contrast ? 'high-contrast' : ''}`}>
+    <header className="topbar"><button className="brand" onClick={() => setScreen('home')} aria-label="SabiSee home"><span className="brand-eye">◉</span><span>SabiSee</span></button><span className="top-caption">AI READER</span></header>
+    {screen !== 'home' && <button className="back-link" onClick={back}><ChevronLeft size={18}/> Back to home</button>}
+    {screen === 'home' && <section className="hero">
+      <div className="eyebrow"><span className="live-dot"/> YOUR READING COMPANION</div>
+      <h1>See less.<br/><em>Understand more.</em></h1>
+      <p className="lead">Turn printed words into a listening experience. Capture a page, let SabiSee read it, and follow along at your own pace.</p>
+      <div className="action-grid">
+        <button className="action-card primary" onClick={() => void startCamera()}><span className="action-icon"><Camera/></span><strong>Scan a page</strong><small>Use your camera</small></button>
+        <button className="action-card" onClick={() => fileRef.current?.click()}><span className="action-icon"><FileImage/></span><strong>Upload an image</strong><small>Choose a photo</small></button>
+        <button className="action-card" onClick={() => setScreen('reader')}><span className="action-icon"><BookOpen/></span><strong>Paste text</strong><small>Read or listen</small></button>
+        <button className="action-card" onClick={() => { void refreshDocs(); setScreen('library') }}><span className="action-icon"><Headphones/></span><strong>My library</strong><small>{docs.length} saved readings</small></button>
+      </div>
+      <div className="status-line" role="status">{message}</div>
+      {cameraOn && <div className="camera-panel"><video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview"/><div className="camera-actions"><button className="button secondary" onClick={closeCamera}>Cancel</button><button className="button primary-button" onClick={() => void capture()}><Camera size={18}/> Capture page</button></div></div>}
+      <div className="privacy-note"><span>●</span><p><strong>Your privacy matters.</strong> Image text recognition runs on your device. Camera access starts only when you choose to scan.</p></div>
+    </section>}
+    {screen === 'reader' && <section className="workspace"><div className="section-heading"><div><div className="eyebrow">YOUR READING SPACE</div><h1>Listen and follow.</h1></div><button className="icon-button" onClick={() => void saveCurrent()} aria-label="Save reading"><Save/></button></div>
+      <label className="field-label" htmlFor="doc-title">Reading title</label><input id="doc-title" className="title-input" value={title} onChange={e => setTitle(e.target.value)}/>
+      <label className="field-label" htmlFor="reading-text">Text to read</label><textarea id="reading-text" value={text} onChange={e => setText(e.target.value)} placeholder="Paste text here, or scan or upload a page from the home screen." rows={12}/>
+      <div className="player"><div className="player-top"><Volume2/><strong>Reading controls</strong><span>{rate.toFixed(1)}× speed</span></div><input aria-label="Speech speed" type="range" min=".7" max="1.5" step=".1" value={rate} onChange={e => setRate(Number(e.target.value))}/><div className="player-actions"><button className="button primary-button" onClick={play} disabled={!text.trim() || !canSpeak()}><Play size={17}/> Play</button><button className="button secondary" onClick={pauseSpeaking}><Pause size={17}/> Pause</button><button className="button secondary" onClick={resumeSpeaking}>Resume</button><button className="button secondary" onClick={() => { stopSpeaking(); setMessage('Playback stopped.') }}><Square size={16}/> Stop</button></div></div>
+      <p className="status-line" role="status">{message}</p>
+    </section>}
+    {screen === 'library' && <section className="workspace"><div className="eyebrow">SAVED ON THIS DEVICE</div><h1>Your library.</h1>{docs.length === 0 ? <p className="lead">Your saved readings will appear here. Open a reading and choose Save to keep it on this device.</p> : <div className="doc-list">{docs.map(doc => <button className="doc-row" key={doc.id} onClick={() => openDoc(doc)}><BookOpen/><span><strong>{doc.title}</strong><small>{new Date(doc.updatedAt).toLocaleString()} · {doc.text.length} characters</small></span><ChevronLeft className="doc-arrow"/></button>)}</div>}</section>}
+    {screen === 'settings' && <section className="workspace"><div className="eyebrow">ACCESSIBILITY</div><h1>Make it comfortable.</h1><label className="setting"><span><Type/><span><strong>Larger text</strong><small>Increase reading interface text</small></span></span><input type="checkbox" checked={large} onChange={e => setLarge(e.target.checked)}/></label><label className="setting"><span><Contrast/><span><strong>High contrast</strong><small>Increase contrast for controls and text</small></span></span><input type="checkbox" checked={contrast} onChange={e => setContrast(e.target.checked)}/></label><p className="status-line">Speech and camera features depend on browser and device support.</p></section>}
+    <nav className="bottom-nav" aria-label="Main navigation"><button className={screen === 'home' ? 'selected' : ''} onClick={() => setScreen('home')}><BookOpen/><span>Home</span></button><button className={screen === 'reader' ? 'selected' : ''} onClick={() => setScreen('reader')}><Volume2/><span>Reader</span></button><button className={screen === 'library' ? 'selected' : ''} onClick={() => { void refreshDocs(); setScreen('library') }}><Headphones/><span>Library</span></button><button className={screen === 'settings' ? 'selected' : ''} onClick={() => setScreen('settings')}><Mic/><span>Access</span></button></nav>
+    <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => upload(e.target.files?.[0])}/>
+    <canvas ref={canvasRef} hidden/>
+    {busy && <div className="processing" role="status"><div className="spinner"/><strong>Recognising text…</strong><span>{Math.round(progress * 100)}%</span><div className="progress"><i style={{width:`${progress * 100}%`}}/></div></div>}
+  </main>
+}
