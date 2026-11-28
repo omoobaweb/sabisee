@@ -5,8 +5,9 @@ let workerPromise: Promise<Worker> | null = null
 async function getWorker(onProgress?: (progress: number) => void) {
   if (!workerPromise) {
     workerPromise = createWorker('eng', 1, {
-      logger: (message) => {
+      logger: message => {
         if (message.status === 'recognizing text') onProgress?.(message.progress)
+        if (message.status === 'loading language traineddata') onProgress?.(message.progress * 0.15)
       }
     })
   }
