@@ -7,7 +7,7 @@ SabiSee is a voice-first, offline-first assistive reading Progressive Web App de
 The current implementation includes:
 
 - Accessible home, reader, library and accessibility settings screens.
-- Spoken welcome guide, started by the user (no unexpected autoplay).
+- Spoken launch welcome and Auto Mode invitation, with a visible replay control when browser autoplay policies block speech.
 - Camera capture after an explicit browser permission prompt, with image-upload fallback.
 - On-device English OCR using Tesseract.js, with recognition progress.
 - Editable extracted text and paste-in text support.
@@ -42,14 +42,16 @@ npm run preview
 
 GitHub Actions runs dependency installation, TypeScript checking and the production build on pushes and pull requests to `main`.
 
-## Offline behavior
+## Online-first and offline fallback
+
+SabiSee automatically selects online mode when the browser reports an internet connection and switches to offline mode when the connection is lost. The connection indicator updates live. Local OCR, object recognition, speech playback and saved-library features remain available as supported by the browser and previously cached models/assets. Cloud AI remains a separate, per-request consent action: online mode does not silently upload camera frames, reading text or personal context. If a cloud request cannot connect, local reading and visual features remain available.
 
 The app shell is precached by the PWA service worker. OCR worker/core/language files are cached after the browser successfully downloads them. The first OCR run therefore needs an internet connection; after the required assets have been cached, OCR can work offline. Browser storage eviction and device/browser differences may affect retention, so offline operation must be tested on target devices.
 
 ## Privacy and permissions
 
-- Camera access is requested only after the user chooses Scan a page.
-- The app requests video only; it does not request microphone access in Phase 1.
+- Camera access is requested only after the user chooses Scan a page or accepts the Auto Mode launch invitation.
+- The app requests video only when scanning or starting Auto Mode. Microphone access is requested only when the user taps the voice-command control.
 - Images are processed locally for OCR; there is no cloud upload in this phase.
 - Saved readings stay in the browser's local IndexedDB storage.
 
@@ -63,7 +65,7 @@ The app shell is precached by the PWA service worker. OCR worker/core/language f
 
 ## Deliberately deferred
 
-Auto Mode, live visual understanding, microphone-based conversation and optional cloud AI are not part of Phase 1. They will be implemented only after the core reader is validated.
+
 
 ## Visual identity
 
