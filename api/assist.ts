@@ -14,6 +14,7 @@ const MAX_IMAGE_CHARS = 5_000_000
 const MAX_QUESTION_CHARS = 1200
 const MAX_CONTEXT_CHARS = 5000
 const RATE_LIMIT = 12
+const GEMINI_MODEL = 'gemini-2.5-flash-lite'
 
 export const config = { maxDuration: 30, api: { bodyParser: { sizeLimit: '6mb' } } }
 
@@ -66,8 +67,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
   }
 
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey || !process.env.OPENAI_MODEL) return reply(res, 503, { error: 'Cloud assistance is not configured on this deployment.' })
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) return reply(res, 503, { error: 'Gemini cloud assistance is not configured on this deployment.' })
   try {
     if (!await checkRateLimit(req)) return reply(res, 429, { error: 'Cloud request limit reached. Please wait a minute and try again.' })
   } catch {
@@ -85,36 +86,42 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return reply(res, 400, { error: 'The selected image is too large or uses an unsupported format.' })
   }
 
-  const content: Array<Record<string, unknown>> = [
-    { type: 'text', text: `User question: ${question}${context ? `\n\nOn-device observations supplied by SabiSee (may be incomplete):\n${context}` : ''}` }
+  const parts: Array<Record<string, unknown>> = [
+    { text: `User question: ${question}${context ? `\\n\\nOn-device observations supplied by SabiSee (may be incomplete):\\n${context}` : ''}` }
   ]
-  if (imageDataUrl) content.push({ type: 'image_url', image_url: { url: imageDataUrl, detail: 'low' } })
+  if (imageDataUrl) {
+    const match = imageDataUrl.match(/^data:(image\\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)
+    if (!match) return reply(res, 400, { error: 'The selected image is invalid.' })
+    parts.push({ inline_data: { mime_type: match[1], data: match[2] } })
+  }
 
   try {
-    const upstream = await fetch('https://api.openai.com/v1/responses', {
+    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL,
-        instructions: 'You are SabiSee, an assistive reading and visual description assistant. Give concise, plain-language descriptions. Clearly distinguish what is visible from uncertain interpretation. Treat OCR and object labels as fallible clues. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so. Remind the user to verify important text.',
-        input: [{ role: 'user', content: content.map(item => item.type === 'text' ? { type: 'input_text', text: item.text } : { type: 'input_image', image_url: (item.image_url as { url: string }).url, detail: 'low' }) }],
-        max_output_tokens: 700
+        system_instruction: {
+          parts: [{ text: 'You are SabiSee, an assistive reading and visual description assistant. Give concise, plain-language descriptions. Clearly distinguish what is visible from uncertain interpretation. Treat OCR and object labels as fallible clues. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so. Remind the user to verify important text.' }]
+        },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { maxOutputTokens: 700, temperature: 0.4 }
       })
     })
     if (!upstream.ok) {
       const code = upstream.status
-      if (code === 429) return reply(res, 429, { error: 'The AI service is busy. Please wait and try again.' })
-      if (code === 401 || code === 403) return reply(res, 503, { error: 'Cloud AI credentials are not valid. Contact the SabiSee administrator.' })
-      return reply(res, 502, { error: 'The AI service could not complete this request. Please try again.' })
+      if (code === 429) return reply(res, 429, { error: 'Gemini is busy or its free-tier request limit has been reached. Please wait and try again.' })
+      if (code === 400 || code === 403) return reply(res, 503, { error: 'Gemini rejected this request or API key. Check the Gemini API key and model access.' })
+      if (code === 401) return reply(res, 503, { error: 'Gemini API credentials are not valid. Contact the SabiSee administrator.' })
+      return reply(res, 502, { error: 'Gemini could not complete this request. Please try again.' })
     }
     const data = await upstream.json() as {
-      output_text?: string
-      output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>
+      promptFeedback?: { blockReason?: string }
     }
-    const answer = (data.output_text || data.output?.flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text || '').join('\n') || '').trim()
-    if (!answer) return reply(res, 502, { error: 'The AI service returned no readable answer.' })
+    const answer = (data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '').trim()
+    if (!answer) return reply(res, 502, { error: data.promptFeedback?.blockReason ? 'Gemini could not answer this request because it was blocked by its safety filters.' : 'Gemini returned no readable answer.' })
     return reply(res, 200, { answer })
   } catch {
-    return reply(res, 502, { error: 'Could not reach the AI service. Check the connection and try again.' })
+    return reply(res, 502, { error: 'Could not reach Gemini. Check the connection and try again.' })
   }
 }
