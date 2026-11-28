@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileImage, BookOpen, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones } from 'lucide-react'
+import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones } from 'lucide-react'
 import { recogniseText } from './lib/ocr'
+import AutoMode from './components/AutoMode'
 import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
 import { listDocuments, saveDocument, type SavedDocument } from './lib/storage'
 
-type Screen = 'home' | 'reader' | 'library' | 'settings'
+type Screen = 'home' | 'reader' | 'library' | 'settings' | 'auto'
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [text, setText] = useState('')
@@ -76,12 +77,14 @@ export default function App() {
         <button className="action-card primary" onClick={() => void startCamera()}><span className="action-icon"><Camera/></span><strong>Scan a page</strong><small>Use your camera</small></button>
         <button className="action-card" onClick={() => fileRef.current?.click()}><span className="action-icon"><FileImage/></span><strong>Upload an image</strong><small>Choose a photo</small></button>
         <button className="action-card" onClick={() => setScreen('reader')}><span className="action-icon"><BookOpen/></span><strong>Paste text</strong><small>Read or listen</small></button>
+        <button className="action-card vision-card" onClick={() => setScreen('auto')}><span className="action-icon"><Eye/></span><strong>Auto Mode</strong><small>Understand your surroundings</small></button>
         <button className="action-card" onClick={() => { void refreshDocs(); setScreen('library') }}><span className="action-icon"><Headphones/></span><strong>My library</strong><small>{docs.length} saved readings</small></button>
       </div>
       <div className="status-line" role="status">{message}</div>
       {cameraOn && <div className="camera-panel"><video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview"/><div className="camera-actions"><button className="button secondary" onClick={closeCamera}>Cancel</button><button className="button primary-button" onClick={() => void capture()}><Camera size={18}/> Capture page</button></div></div>}
       <div className="privacy-note"><span>●</span><p><strong>Your privacy matters.</strong> Image text recognition runs on your device. Camera access starts only when you choose to scan.</p></div>
     </section>}
+    {screen === 'auto' && <AutoMode onExit={() => setScreen('home')}/>}
     {screen === 'reader' && <section className="workspace"><div className="section-heading"><div><div className="eyebrow">YOUR READING SPACE</div><h1>Listen and follow.</h1></div><button className="icon-button" onClick={() => void saveCurrent()} aria-label="Save reading"><Save/></button></div>
       <label className="field-label" htmlFor="doc-title">Reading title</label><input id="doc-title" className="title-input" value={title} onChange={e => setTitle(e.target.value)}/>
       <label className="field-label" htmlFor="reading-text">Text to read</label><textarea id="reading-text" value={text} onChange={e => setText(e.target.value)} placeholder="Paste text here, or scan or upload a page from the home screen." rows={12}/>
