@@ -18,7 +18,38 @@ export default defineConfig({
         start_url: '/',
         icons: [{ src: '/sabisee-mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] }
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@6\.0\.1\/dist\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sabisee-ocr-worker',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }
+            }
+          },
+          {
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js-core@/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sabisee-ocr-core',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 }
+            }
+          },
+          {
+            urlPattern: /^https:\/\/tessdata\.projectnaptha\.com\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sabisee-ocr-language',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 365 }
+            }
+          }
+        ]
+      }
     })
   ]
 })
