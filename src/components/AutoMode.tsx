@@ -75,8 +75,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       speechEnabledRef.current = true
       setSpeechEnabled(true)
       window.speechSynthesis?.resume()
-      speakText('Auto Mode activated. Sarbee See is opening the camera and will describe what it captures.')
-      void startCamera()
+      speakText('Auto Mode activated. Sarbee See is opening the camera and will describe what it captures.', 1, () => { void startCamera() })
     }
   }, [autoStart])
 
@@ -212,6 +211,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     pausedRef.current = false
     if (timerRef.current !== null) window.clearInterval(timerRef.current)
     timerRef.current = null
+    listeningWantedRef.current = false
+    if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
+    recognitionRestartRef.current = null
     recognitionRef.current?.stop()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
@@ -300,7 +302,11 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       return
     }
     let answer = lastSummary || 'I have not identified anything in the current view yet.'
-    if (q.includes('change') || q.includes('different') || q.includes('new')) {
+    if (/\b(hello|hi|hey|good morning|good afternoon|good evening)\b/.test(q)) {
+      answer = 'Hello. I am here and listening. You can ask me to describe the view, count recognised objects, estimate the central colour, or read visible text.'
+    } else if (/\b(thank you|thanks)\b/.test(q)) {
+      answer = 'You are welcome. I am still here and listening.'
+    } else if (q.includes('change') || q.includes('different') || q.includes('new')) {
       answer = lastChange
     } else if (q.includes('colour') || q.includes('color')) {
       answer = `The central part of the view appears mostly ${lastColour.toLowerCase()}. This is a rough scene-colour estimate, not the colour of a specific object.`
