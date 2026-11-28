@@ -58,6 +58,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const recognitionRef = useRef<RecognitionLike | null>(null)
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
+  const hasObservedRef = useRef(false)
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
@@ -137,8 +138,10 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastSummary(summary)
       setLastObservedAt(new Date().toLocaleTimeString())
       const signature = found.map(item => `${item.class}:${positionOf(item, video.videoWidth || 1, video.videoHeight || 1)}`).sort().join('|')
-      if (signature !== lastDetectionRef.current) {
-        if (lastDetectionRef.current) {
+      if (!hasObservedRef.current || signature !== lastDetectionRef.current) {
+        const isFirstObservation = !hasObservedRef.current
+        hasObservedRef.current = true
+        if (!isFirstObservation) {
           const previous = lastDetectionRef.current.split('|').filter(Boolean)
           const current = signature.split('|').filter(Boolean)
           const added = current.filter(label => !previous.includes(label))
