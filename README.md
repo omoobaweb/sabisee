@@ -1,30 +1,70 @@
-# SabiSee Reader
+# SabiSee AI Reader
 
-A voice-first, offline-first assistive reading Progressive Web App for blind and low-vision users.
+SabiSee is a voice-first, offline-first assistive reading Progressive Web App designed to help blind and low-vision readers access printed text.
 
-## Product direction
+## Phase 1 — Core reading experience
 
-SabiSee Reader turns printed information into spoken words. The first milestone focuses on accessible onboarding, camera capture, on-device OCR, and text-to-speech. The visual system follows the SabiSee landing page: deep navy, royal blue, golden yellow, white, and light-blue borders.
+The current implementation includes:
 
-## Planned stack
+- Accessible home, reader, library and accessibility settings screens.
+- Spoken welcome guide, started by the user (no unexpected autoplay).
+- Camera capture after an explicit browser permission prompt, with image-upload fallback.
+- On-device English OCR using Tesseract.js, with recognition progress.
+- Editable extracted text and paste-in text support.
+- Speech playback with play, pause, resume, stop and adjustable speed.
+- Long-text speech split into smaller utterances for more reliable browser playback.
+- Local document saving and retrieval using IndexedDB.
+- Responsive navy, royal-blue and golden-yellow interface.
+- Keyboard focus visibility and reduced-motion support.
+- PWA app-shell caching and runtime caching for OCR worker, core and English language assets.
 
-- React + TypeScript + Vite
-- Tesseract.js for on-device OCR
-- Web Speech API for speech synthesis, with feature detection and fallbacks
-- Camera access through `getUserMedia()` after explicit user permission
-- PWA manifest and service worker for installability and offline app-shell support
+## Requirements
 
-## Development
+- Node.js 20+
+- npm
+- A modern browser. Camera access requires HTTPS or localhost and user permission.
+- Speech synthesis availability depends on the browser and installed device voices.
+
+## Run locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Current status
+## Verify
 
-Repository initialized. Implementation is being developed incrementally. Browser speech recognition, offline model availability, and camera support vary by browser and device; the app must disclose unsupported capabilities and provide accessible alternatives.
+```bash
+npm run typecheck
+npm run build
+npm run preview
+```
 
-## Privacy
+GitHub Actions runs dependency installation, TypeScript checking and the production build on pushes and pull requests to `main`.
 
-Camera access is user-initiated. Captured images are processed locally for the initial OCR workflow; do not transmit camera frames to a cloud service without a clear, separate user action and consent.
+## Offline behavior
+
+The app shell is precached by the PWA service worker. OCR worker/core/language files are cached after the browser successfully downloads them. The first OCR run therefore needs an internet connection; after the required assets have been cached, OCR can work offline. Browser storage eviction and device/browser differences may affect retention, so offline operation must be tested on target devices.
+
+## Privacy and permissions
+
+- Camera access is requested only after the user chooses Scan a page.
+- The app requests video only; it does not request microphone access in Phase 1.
+- Images are processed locally for OCR; there is no cloud upload in this phase.
+- Saved readings stay in the browser's local IndexedDB storage.
+
+## Known limitations
+
+- English OCR only in this milestone.
+- Text-to-speech voices and language pronunciation vary by operating system and browser.
+- Speech synthesis, camera APIs, PWA installation and persistent storage are not uniformly supported across all browsers.
+- OCR quality depends on image sharpness, lighting, page layout and print quality.
+- Device-level accessibility testing with TalkBack, VoiceOver and NVDA remains a release validation requirement.
+
+## Deliberately deferred
+
+Auto Mode, live visual understanding, microphone-based conversation and optional cloud AI are not part of Phase 1. They will be implemented only after the core reader is validated.
+
+## Visual identity
+
+Deep navy background, royal-blue primary actions, golden-yellow accents, white text and light-blue borders.
