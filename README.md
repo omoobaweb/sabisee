@@ -105,3 +105,8 @@ Phase 6 adds a read-only Device Readiness panel under Accessibility settings. It
 ## Phase 7 — Offline Reading Intelligence
 
 Phase 7 adds local, extractive reading insights to the Reader. Users can generate a short summary and a ranked set of key sentences from text already in the editor, then listen to the summary with the existing speech engine. Processing runs entirely in the browser and requires no network connection or cloud consent. The feature selects sentences from the source text rather than inventing new wording. Results are approximate and must be checked against the original. This is an offline intelligence foundation, not a replacement for generative AI, translation, or human review.
+
+
+## Phase 8 — Reading Library Management
+
+Phase 8 improves the local library with title-and-content search, saved-document deletion, and stable document IDs so editing and saving an opened reading updates the existing IndexedDB record instead of creating duplicates. All library operations remain local to the browser. Deletion is immediate; users should retain another copy of important material before deleting it.
