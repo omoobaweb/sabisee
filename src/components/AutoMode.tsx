@@ -39,6 +39,12 @@ export default function AutoMode({ onExit }: Props) {
   const activeRef = useRef(false)
   const busyRef = useRef(false)
 
+  useEffect(() => {
+    const handleVisibility = () => { if (document.hidden && activeRef.current) stopCamera() }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [])
+
   useEffect(() => () => {
     activeRef.current = false
     if (timerRef.current) window.clearInterval(timerRef.current)
@@ -165,7 +171,7 @@ export default function AutoMode({ onExit }: Props) {
       recognition.onresult = event => {
         const transcript = event.results[event.resultIndex]?.[0]?.transcript ?? ''
         const command = transcript.toLowerCase()
-        if (command.includes('pause')) togglePause()
+        if (command.includes('pause')) setPaused(true)
         else if (command.includes('resume') || command.includes('continue')) setPaused(false)
         else if (command.includes('stop camera') || command.includes('exit')) stopCamera()
         else askQuestion(transcript)
