@@ -11,9 +11,9 @@ type Screen = 'home' | 'reader' | 'library' | 'settings' | 'auto'
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
-  const [autoPrompt, setAutoPrompt] = useState(true)
+  const [launchStage, setLaunchStage] = useState<'tap' | 'question' | 'done'>('tap')
+  const launchRecognitionRef = useRef<any>(null)
   const [autoStart, setAutoStart] = useState(false)
-  const launchSpokenRef = useRef(false)
   const [text, setText] = useState('')
   const [title, setTitle] = useState('Untitled reading')
   const [busy, setBusy] = useState(false)
@@ -39,17 +39,11 @@ export default function App() {
     const updateConnection = () => setIsOnline(navigator.onLine)
     window.addEventListener('online', updateConnection)
     window.addEventListener('offline', updateConnection)
-    if (!launchSpokenRef.current) {
-      launchSpokenRef.current = true
-      try {
-        speakText('Welcome to SabiSee. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.')
-        setMessage('Welcome. Would you like to try Auto Mode? Choose Yes or No.')
-      } catch { setMessage('Welcome to SabiSee. Would you like to try Auto Mode? Choose Yes or No, or select Hear welcome for audio.') }
-    }
     return () => {
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       streamRef.current?.getTracks().forEach(t => t.stop())
+      launchRecognitionRef.current?.stop?.()
       stopSpeaking()
     }
   }, [])
@@ -95,13 +89,52 @@ export default function App() {
   async function importLibrary(file?: File) { if (!file) return; setBackupBusy(true); try { const parsed: unknown = JSON.parse(await file.text()); if (!parsed || typeof parsed !== 'object' || !('format' in parsed) || parsed.format !== 'sabisee-library' || !('version' in parsed) || parsed.version !== 1 || !('documents' in parsed) || !Array.isArray(parsed.documents)) throw new Error('This is not a supported SabiSee backup.'); const imported = parsed.documents.filter((item): item is SavedDocument => !!item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && 'title' in item && typeof item.title === 'string' && 'text' in item && typeof item.text === 'string' && 'updatedAt' in item && typeof item.updatedAt === 'number'); if (imported.length !== parsed.documents.length) throw new Error('The backup contains invalid reading records.'); await importDocuments(imported); await refreshDocs(); setMessage(imported.length + ' readings restored. Existing matching IDs were updated.') } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not restore this backup.') } finally { setBackupBusy(false); if (backupInputRef.current) backupInputRef.current.value = '' } }
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.')); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
+  function beginVoiceChoice() {
+    const SpeechRecognitionAPI = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SpeechRecognitionAPI) {
+      setMessage('Voice replies are not supported in this browser. Please tap Yes or No.')
+      return
+    }
+    try {
+      const recognition = new SpeechRecognitionAPI()
+      launchRecognitionRef.current = recognition
+      recognition.lang = 'en-NG'
+      recognition.continuous = false
+      recognition.interimResults = false
+      recognition.onresult = (event: any) => {
+        const answer = String(event.results?.[0]?.[0]?.transcript || '').toLowerCase().trim()
+        if (/\b(yes|yeah|yep|sure|okay|ok|start|please)\b/.test(answer)) chooseAutoMode()
+        else if (/\b(no|nope|not now|later)\b/.test(answer)) declineAutoMode()
+        else {
+          setMessage('I did not catch that. Please say yes or no, or tap a choice.')
+          speakText('Sorry, I did not catch that. Please say yes or no.')
+        }
+      }
+      recognition.onerror = () => setMessage('I could not hear your reply. Please tap Yes or No.')
+      recognition.onend = () => { launchRecognitionRef.current = null }
+      recognition.start()
+      setMessage('Listening. Please say yes or no.')
+    } catch {
+      setMessage('Voice input could not start. Please tap Yes or No.')
+    }
+  }
+  function startLaunchConversation() {
+    if (launchStage !== 'tap') return
+    setLaunchStage('question')
+    setMessage('Welcome message playing. Listening for your choice next.')
+    try {
+      speakText('Welcome to SabiSee. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.', 1, beginVoiceChoice)
+    } catch {
+      setMessage('Would you like to activate Auto Mode? Say yes or no, or tap one of the choices.')
+    }
+  }
   function playWelcome() {
     try { speakText('Welcome to SabiSee. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.'); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') }
   }
-  function chooseAutoMode() { stopSpeaking(); setAutoPrompt(false); setAutoStart(true); setScreen('auto') }
+  function chooseAutoMode() { launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(true); setScreen('auto') }
   function declineAutoMode() {
-    stopSpeaking(); setAutoPrompt(false); setAutoStart(false)
+    launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(false)
     setMessage('Auto Mode is off. Choose Scan a page, Upload an image, or Paste text to begin.')
     try { speakText('No problem. Auto Mode is off. You can scan a page, upload an image, or paste text to start reading.') } catch { /* Visible controls remain available. */ }
   }
@@ -111,16 +144,7 @@ export default function App() {
     <header className="topbar"><button className="brand" onClick={() => setScreen('home')} aria-label="SabiSee home"><span className="brand-eye">◉</span><span>SabiSee</span></button><span className="connection-pill" role="status" aria-live="polite"><span className={isOnline ? 'connection-dot online' : 'connection-dot offline'}/>{isOnline ? 'Online mode' : 'Offline mode'}</span><span className="top-caption">AI READER</span></header>
     {screen !== 'home' && <button className="back-link" onClick={back}><ChevronLeft size={18}/> Back to home</button>}
     {screen === 'home' && <section className="hero">
-      {autoPrompt && <div className="welcome-prompt" role="dialog" aria-modal="true" aria-labelledby="welcome-prompt-title" aria-describedby="welcome-prompt-description">
-        <div className="eyebrow">WELCOME TO SABISee</div>
-        <h2 id="welcome-prompt-title">Would you like to try Auto Mode?</h2>
-        <p id="welcome-prompt-description">SabiSee can describe what the camera sees and read visible text aloud. You stay in control, and camera permission is requested only after you choose Yes.</p>
-        <div className="welcome-prompt-actions">
-          <button className="button primary-button" autoFocus onClick={chooseAutoMode}><Eye size={18}/> Yes, start Auto Mode</button>
-          <button className="button secondary" onClick={declineAutoMode}>No, go to reading</button>
-          <button className="button text-button" onClick={playWelcome}><Volume2 size={18}/> Hear welcome again</button>
-        </div>
-      </div>}
+
       <div className="eyebrow"><span className="live-dot"/> YOUR READING COMPANION</div>
       <h1>See less.<br/><em>Understand more.</em></h1>
       <p className="lead">Turn printed words into a listening experience. Capture a page, let SabiSee read it, and follow along at your own pace.</p>
@@ -136,6 +160,12 @@ export default function App() {
       {cameraOn && <div className="camera-panel"><video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview"/><div className="camera-actions"><button className="button secondary" onClick={closeCamera}>Cancel</button><button className="button primary-button" onClick={() => void capture()}><Camera size={18}/> Capture page</button></div></div>}
       <div className="privacy-note"><span>●</span><p><strong>Your privacy matters.</strong> Image text recognition runs on your device. Camera access starts only when you choose to scan.</p></div>
     </section>}
+    {launchStage !== 'done' && screen === 'home' && <div className="launch-gate" role="dialog" aria-modal="true" aria-labelledby="launch-title" onClick={launchStage === 'tap' ? startLaunchConversation : undefined}>
+      {launchStage === 'tap' ? <button className="launch-gate-content" onClick={startLaunchConversation}><span className="launch-pulse"><Volume2 size={34}/></span><h1 id="launch-title">Welcome to SabiSee</h1><p>Tap anywhere on the screen to activate.</p><small>Tap to hear instructions and speak with SabiSee</small></button> : <div className="launch-gate-content">
+        <span className="launch-pulse"><Volume2 size={34}/></span><h2 id="launch-title">Would you like to activate Auto Mode?</h2><p>Say “Yes” to open Auto Mode, or “No” to continue with normal reading.</p>
+        <div className="welcome-prompt-actions"><button className="button primary-button" autoFocus onClick={chooseAutoMode}><Eye size={18}/> Yes, activate Auto Mode</button><button className="button secondary" onClick={declineAutoMode}>No, continue reading</button><button className="button text-button" onClick={beginVoiceChoice}><Mic size={18}/> Try voice reply again</button></div>
+      </div>}
+    </div>}
     {screen === 'auto' && <AutoMode autoStart={autoStart} onExit={() => { setAutoStart(false); setScreen('home') }}/>}
     {screen === 'reader' && <section className="workspace"><div className="section-heading"><div><div className="eyebrow">YOUR READING SPACE</div><h1>Listen and follow.</h1></div><button className="icon-button" onClick={() => void saveCurrent()} aria-label="Save reading"><Save/></button></div>
       <label className="field-label" htmlFor="doc-title">Reading title</label><input id="doc-title" className="title-input" value={title} onChange={e => setTitle(e.target.value)}/>
