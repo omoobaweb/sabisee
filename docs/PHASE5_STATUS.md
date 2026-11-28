@@ -1,6 +1,6 @@
 # Phase 5 — Expanded Local Visual Understanding
 
-Status: implementation committed; CI and target-device validation pending.
+Status: implementation committed; GitHub Actions typecheck and production build passed on commit `3ebc5640f78931acba36d51c33e04d722281e83b`. Target-device validation remains pending.
 
 ## Delivered in this implementation
 
@@ -49,7 +49,7 @@ The selected model is approximately 9.5 MB and is distributed under Apache-2.0 a
 
 ## CI and device validation checklist
 
-- [ ] GitHub Actions typecheck and production build pass on the Phase 5 commit.
+- [x] GitHub Actions typecheck and production build pass on commit `3ebc5640f78931acba36d51c33e04d722281e83b`.
 - [ ] ONNX Runtime WASM assets load correctly in the production Vite build.
 - [ ] First-time ONNX model download completes over HTTPS.
 - [ ] Service worker caches the model and can retrieve it offline after a successful first load.
