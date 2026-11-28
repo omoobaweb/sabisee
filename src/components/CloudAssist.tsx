@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Cloud, LockKeyhole, Send, Volume2 } from 'lucide-react'
 import { speakText } from '../lib/speech'
 
@@ -17,7 +17,7 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
   const [answer, setAnswer] = useState('')
   const [status, setStatus] = useState('Cloud assistance is optional and off until you choose to send a request.')
 
-  async function ask(event: React.FormEvent) {
+  async function ask(event: FormEvent) {
     event.preventDefault()
     const prompt = question.trim()
     if (!prompt || !consent || busy) return
@@ -52,6 +52,7 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
     } finally {
       window.clearTimeout(timeout)
       setBusy(false)
+      setConsent(false)
     }
   }
 
