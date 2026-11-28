@@ -15,6 +15,8 @@ const MAX_QUESTION_CHARS = 1200
 const MAX_CONTEXT_CHARS = 5000
 const RATE_LIMIT = 12
 
+export const config = { maxDuration: 30, api: { bodyParser: { sizeLimit: '6mb' } } }
+
 function reply(res: ApiResponse, status: number, body: unknown) {
   res.status(status).json(body)
 }
@@ -63,7 +65,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) return reply(res, 503, { error: 'Cloud assistance is not configured on this deployment.' })
+  if (!apiKey || !process.env.OPENAI_MODEL) return reply(res, 503, { error: 'Cloud assistance is not configured on this deployment.' })
   try {
     if (!await checkRateLimit(req)) return reply(res, 429, { error: 'Cloud request limit reached. Please wait a minute and try again.' })
   } catch {
@@ -87,17 +89,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (imageDataUrl) content.push({ type: 'image_url', image_url: { url: imageDataUrl, detail: 'low' } })
 
   try {
-    const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+    const upstream = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
-        max_tokens: 700,
-        temperature: 0.3,
-        messages: [
-          { role: 'system', content: 'You are SabiSee, an assistive reading and visual description assistant. Give concise, plain-language descriptions. Clearly distinguish what is visible from uncertain interpretation. Treat OCR and object labels as fallible clues. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so. Remind the user to verify important text.' },
-          { role: 'user', content }
-        ]
+        model: process.env.OPENAI_MODEL,
+        instructions: 'You are SabiSee, an assistive reading and visual description assistant. Give concise, plain-language descriptions. Clearly distinguish what is visible from uncertain interpretation. Treat OCR and object labels as fallible clues. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so. Remind the user to verify important text.',
+        input: [{ role: 'user', content: content.map(item => item.type === 'text' ? { type: 'input_text', text: item.text } : { type: 'input_image', image_url: (item.image_url as { url: string }).url, detail: 'low' }) }],
+        max_output_tokens: 700
       })
     })
     if (!upstream.ok) {
@@ -106,8 +105,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (code === 401 || code === 403) return reply(res, 503, { error: 'Cloud AI credentials are not valid. Contact the SabiSee administrator.' })
       return reply(res, 502, { error: 'The AI service could not complete this request. Please try again.' })
     }
-    const data = await upstream.json() as { choices?: Array<{ message?: { content?: string } }> }
-    const answer = data.choices?.[0]?.message?.content?.trim()
+    const data = await upstream.json() as {
+      output_text?: string
+      output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>
+    }
+    const answer = (data.output_text || data.output?.flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text || '').join('\n')).trim()
     if (!answer) return reply(res, 502, { error: 'The AI service returned no readable answer.' })
     return reply(res, 200, { answer })
   } catch {
