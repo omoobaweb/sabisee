@@ -2,48 +2,39 @@
 
 Last checked: 2026-11-28
 
-## Implemented in the local starter project
+## Source committed to GitHub
 
-- React + TypeScript + Vite application shell
-- SabiSee navy / royal-blue / golden-yellow visual theme
-- Responsive home, camera, reader and accessibility-settings views
-- Camera permission request through getUserMedia, with upload fallback
-- Image capture and on-device OCR integration using Tesseract.js
-- Speech synthesis integration with browser capability detection
-- Basic large-text, high-contrast and spoken-cues controls
-- Vite PWA plugin and installable-app manifest configuration
-- Reduced-motion CSS support
+- React + TypeScript + Vite application entry point and configuration
+- SabiSee responsive navy / royal-blue / golden-yellow interface
+- Home, reader, local library and accessibility settings views
+- User-initiated camera capture with upload fallback and permission handling
+- Tesseract.js OCR integration with progress reporting
+- Browser text-to-speech with play, pause, resume, stop and speed controls
+- IndexedDB document save and retrieval
+- PWA manifest and service-worker plugin configuration
+- Reduced-motion and keyboard focus styles
 
 ## Verification status
 
 - [ ] Dependencies installed successfully
 - [ ] TypeScript check passed
 - [ ] Production build passed
-- [ ] PWA install and offline behavior verified
-- [ ] Browser/device accessibility testing completed
+- [ ] PWA installation and offline behavior verified
+- [ ] Camera, OCR and speech tested on real devices
+- [ ] Accessibility tested with screen readers
 
-## Current blocker
+## Current limitation
 
-Dependency installation timed out in the current build environment. Running the production build without installed dependencies fails because React, Lucide and Tesseract packages are unavailable. Therefore Phase 1 is not yet build-verified and must not be marked complete.
+The application source is now committed to the GitHub repository, but dependencies have not yet been installed and the project has not passed TypeScript or production-build verification. OCR language assets and fonts may require network access on first use; fully offline first-run behavior is not yet verified.
 
-## Next verification commands
+## Next work
 
-```bash
-npm install
-npm run typecheck
-npm run build
-npm run dev
-```
+1. Install dependencies and run typecheck/build.
+2. Fix any compiler or bundler errors.
+3. Cache OCR language assets and verify offline OCR after first setup.
+4. Add tests and CI build checks.
+5. Validate on Android, iOS and desktop screen readers.
 
 ## Scope boundary
 
-Auto Mode, live visual understanding and cloud AI are intentionally deferred until the core reading experience is stable. Camera and microphone access must be permission-based. Browser-specific capabilities require feature detection and accessible fallbacks.
-
-## Known follow-up items
-
-- Persist accessibility settings in local storage.
-- Improve OCR worker lifecycle and cache language assets for offline use.
-- Add PDF text extraction and scanned-PDF OCR.
-- Add reading controls for pause, resume, repeat and speed.
-- Add automated tests and CI checks.
-- Validate camera and speech behavior on real Android and iOS devices.
+Core reading experience first. Auto Mode, live visual understanding and optional cloud AI remain deferred. Camera and microphone access must require explicit permission; browser/device support needs feature detection and accessible fallbacks.
