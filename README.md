@@ -1,6 +1,6 @@
 # SabiSee AI Reader
 
-SabiSee is a voice-first, offline-first assistive reading Progressive Web App designed to help blind and low-vision readers access printed text.
+SabiSee is a voice-first, offline-first assistive reading Progressive Web App designed to help blind and low-vision readers access printed text. The product name is always written **SabiSee** and spoken as **“Sa bee see”**; spoken app introductions use one shared pronunciation constant so the reading stays consistent.
 
 ## Phase 1 — Core reading experience
 
