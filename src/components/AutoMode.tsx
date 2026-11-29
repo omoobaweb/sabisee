@@ -101,7 +101,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     const video = videoRef.current
     video.srcObject = streamRef.current
     void video.play().then(() => {
-      setStatus('Camera ready. Sarbee See is analysing the scene and listening for your voice.')
+      setStatus('Camera ready. SabiSee is analysing the scene and listening for your voice.')
       void observe()
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
