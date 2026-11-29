@@ -3,7 +3,7 @@ import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X
 import { detectObjects, type DetectedObject } from '../lib/vision'
 import { recogniseText } from '../lib/ocr'
 import { estimateCentralColour } from '../lib/scene'
-import { speakText, stopSpeaking } from '../lib/speech'
+import { speakText, stopSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 
 type Props = { onExit: () => void; autoStart?: boolean }
@@ -76,7 +76,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       speechEnabledRef.current = true
       setSpeechEnabled(true)
       window.speechSynthesis?.resume()
-      speakText('Auto Mode activated. Sarbee See is opening the camera and will describe what it captures.', 1, () => { void startCamera() })
+      speakText(`Auto Mode activated. ${SPOKEN_BRAND_NAME} is opening the camera and will describe what it captures.`, 1, () => { void startCamera() })
     }
   }, [autoStart])
 
@@ -411,7 +411,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   return <section className="workspace vision-workspace">
     <div className="section-heading">
-      <div><div className="eyebrow"><Eye size={14}/> SARBEE SEE LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
+      <div><div className="eyebrow"><Eye size={14}/> SABISEE LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
       <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
     </div>
     <p className="lead">Explore a live view with local object recognition, approximate object positions and colour cues, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
