@@ -1,3 +1,5 @@
+export const SPOKEN_BRAND_NAME = 'Sa bee see'
+
 let playbackId = 0
 
 export function canSpeak() {
