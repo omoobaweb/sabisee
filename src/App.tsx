@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Mic } from 'lucide-react'
 import { recogniseText } from './lib/ocr'
 import AutoMode from './components/AutoMode'
-import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking } from './lib/speech'
+import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking, SPOKEN_BRAND_NAME } from './lib/speech'
 import { listDocuments, saveDocument, deleteDocument, importDocuments, type SavedDocument } from './lib/storage'
 import { getDeviceReadiness } from './lib/deviceSupport'
 import { createReadingInsight, type ReadingInsight } from './lib/readingTools'
@@ -123,13 +123,13 @@ export default function App() {
     setLaunchStage('question')
     setMessage('Welcome message playing. Listening for your choice next.')
     try {
-      speakText('Welcome to Sarbee See. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.', 1, beginVoiceChoice)
+      speakText(`Welcome to ${SPOKEN_BRAND_NAME}. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.`, 1, beginVoiceChoice)
     } catch {
       setMessage('Would you like to activate Auto Mode? Say yes or no, or tap one of the choices.')
     }
   }
   function playWelcome() {
-    try { speakText('Welcome to Sarbee See. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.'); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
+    try { speakText(`Welcome to ${SPOKEN_BRAND_NAME}. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.`); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') }
   }
   function chooseAutoMode() { launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(true); setScreen('auto') }
@@ -161,7 +161,7 @@ export default function App() {
       <div className="privacy-note"><span>●</span><p><strong>Your privacy matters.</strong> Image text recognition runs on your device. Camera access starts only when you choose to scan.</p></div>
     </section>}
     {launchStage !== 'done' && screen === 'home' && <div className="launch-gate" role="dialog" aria-modal="true" aria-labelledby="launch-title" onClick={launchStage === 'tap' ? startLaunchConversation : undefined}>
-      {launchStage === 'tap' ? <div className="launch-gate-content" role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') startLaunchConversation() }}><span className="launch-pulse"><Volume2 size={34}/></span><h1 id="launch-title">Welcome to Sarbee See</h1><p>Tap anywhere on the screen to activate.</p><small>Tap to hear instructions and speak with SabiSee</small></div> : <div className="launch-gate-content">
+      {launchStage === 'tap' ? <div className="launch-gate-content" role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') startLaunchConversation() }}><span className="launch-pulse"><Volume2 size={34}/></span><h1 id="launch-title">Welcome to SabiSee</h1><p>Tap anywhere on the screen to activate.</p><small>Tap to hear instructions and speak with SabiSee</small></div> : <div className="launch-gate-content">
         <span className="launch-pulse"><Volume2 size={34}/></span><h2 id="launch-title">Would you like to activate Auto Mode?</h2><p>Say “Yes” to open Auto Mode, or “No” to continue with normal reading.</p>
         <div className="welcome-prompt-actions"><button className="button primary-button" autoFocus onClick={chooseAutoMode}><Eye size={18}/> Yes, activate Auto Mode</button><button className="button secondary" onClick={declineAutoMode}>No, continue reading</button><button className="button text-button" onClick={beginVoiceChoice}><Mic size={18}/> Try voice reply again</button></div>
       </div>}
