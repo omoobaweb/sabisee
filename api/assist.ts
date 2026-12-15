@@ -26,7 +26,7 @@ const SYSTEM_PROMPT = 'You are SabiSee, an assistive reading and visual descript
 
 const READ_PROMPT = 'Transcribe all printed or handwritten text visible in this image exactly as written, in natural reading order (top to bottom, column by column). Join lines that belong to the same sentence or paragraph and repair words split by line-end hyphens. Keep headings on their own line. Preserve numbers, amounts, dates and names exactly. If a word is unreadable write [unclear]. Do not summarise, translate, explain or add commentary: output only the text. If the image contains no readable text, reply with exactly: NO_TEXT_FOUND'
 
-const DESCRIBE_PROMPT = 'Describe what is in this camera image for a blind user in two to four short sentences. Start with the most important or nearest-looking items, mention approximate positions (left, centre, right), and read out any large clearly visible text. Do not guess about safety, distances or hazards. If the image is dark, blurry or unclear, say so and suggest how to improve it.'
+const DESCRIBE_PROMPT = 'You are describing a single still camera image to a blind or low-vision person. Begin with a brief orientation to the overall setting, then identify the most important visible objects and describe their approximate positions and relationships (left, centre, right; foreground or background only when visually clear). Mention colours, shapes, materials and visible actions only when they are actually supported by the image. Read clearly legible signs, labels or large text verbatim when useful. Separate direct observations from uncertainty. Do not invent details, identify people, infer sensitive traits, estimate exact distances, assess hazards, or advise whether a road, path or route is safe. If the image is blurry, dark, obstructed or ambiguous, explain the limitation and give one practical suggestion. Use natural, concise spoken language, normally four to seven short sentences.'
 
 function reply(res: ApiResponse, status: number, body: unknown) {
   res.status(status).json(body)
@@ -70,9 +70,14 @@ function resolveModel() {
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Vary', 'Origin')
+  if (req.method === 'GET') {
+    const geminiConfigured = !!process.env.GEMINI_API_KEY
+    const rateLimitConfigured = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN
+    return reply(res, 200, { ok: geminiConfigured && rateLimitConfigured, geminiConfigured, rateLimitConfigured })
+  }
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
-    return reply(res, 405, { error: 'Use POST for cloud assistance.' })
+    res.setHeader('Allow', 'GET, POST')
+    return reply(res, 405, { error: 'Use GET to check availability or POST for cloud assistance.' })
   }
 
   const origin = headerValue(req, 'origin')
@@ -115,8 +120,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const instruction = mode === 'read' ? READ_PROMPT
-    : mode === 'describe' ? `${DESCRIBE_PROMPT}${question ? `\n\nThe user also asked: ${question}` : ''}${context ? `\n\nOn-device observations (may be incomplete):\n${context}` : ''}`
-    : `User question: ${question}${context ? `\n\nOn-device observations supplied by SabiSee (may be incomplete):\n${context}` : ''}`
+    : mode === 'describe' ? `${DESCRIBE_PROMPT}${question ? `\n\nThe user also asked: ${question}` : ''}${context ? `\n\nAdditional description guidance (not visual evidence):\n${context}` : ''}`
+    : `User question: ${question}${context ? `\n\nAdditional context supplied by SabiSee (may be incomplete):\n${context}` : ''}`
   const parts: Array<Record<string, unknown>> = [{ text: instruction }]
   if (imageDataUrl) {
     const match = imageDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)

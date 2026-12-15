@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Mic, Cloud } from 'lucide-react'
 import { readImage } from './lib/reader'
-import { warmUpOcr } from './lib/ocr'
 import { getCloudConsent, setCloudConsent, isCloudAvailable, type CloudConsent as CloudConsentValue } from './lib/cloud'
 import CloudConsent from './components/CloudConsent'
 import AutoMode from './components/AutoMode'
@@ -43,10 +42,7 @@ export default function App() {
     const updateConnection = () => setIsOnline(navigator.onLine)
     window.addEventListener('online', updateConnection)
     window.addEventListener('offline', updateConnection)
-    // While online, quietly prepare the on-device reader so the offline backup is cached and ready.
-    const warmUp = window.setTimeout(() => { if (navigator.onLine) warmUpOcr() }, 4000)
     return () => {
-      window.clearTimeout(warmUp)
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       streamRef.current?.getTracks().forEach(t => t.stop())
