@@ -136,12 +136,24 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     busyRef.current = true
     setBusy(true)
     stopSpeaking()
-    setStatus('Captured. Sending this still image to Gemini for analysis…')
+    const snapshot = document.createElement('canvas')
+    snapshot.width = Math.min(video.videoWidth, 1280)
+    snapshot.height = Math.round(snapshot.width * video.videoHeight / video.videoWidth)
+    const snapshotContext = snapshot.getContext('2d')
+    if (!snapshotContext) {
+      busyRef.current = false
+      setBusy(false)
+      setStatus('Could not capture an image on this device. Please try again.')
+      return
+    }
+    snapshotContext.drawImage(video, 0, 0, snapshot.width, snapshot.height)
+    setStatus('Image captured. Sending it to Gemini for analysis…')
+    let narrationOwnsLock = false
     try {
       const ready = await refreshReadiness()
       if (!ready.available) throw new Error(ready.reason)
       const description = await cloudDescribeFrame(
-        video,
+        snapshot,
         'Describe this single captured image for a blind or low-vision user. Ground every statement in visible evidence. Start with the main subject or overall scene, then explain important objects, their positions and relationships, and any clearly readable text. Be concise, natural and useful when spoken aloud. Clearly state uncertainty. Do not infer identity or sensitive traits, exact distances, danger, or whether a route is safe.'
       )
       if (!activeRef.current) return
@@ -149,21 +161,33 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastObservedAt(new Date().toLocaleTimeString())
       setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
-      speakSceneReport(description)
+      narrationOwnsLock = speakSceneReport(description, () => {
+        busyRef.current = false
+        setBusy(false)
+        setStatus('Description finished. Tap the middle of the screen to capture another image.')
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gemini could not analyse this image.'
       setStatus(message)
       if (speechEnabledRef.current) speakText(message)
     } finally {
-      busyRef.current = false
-      setBusy(false)
+      if (!narrationOwnsLock) {
+        busyRef.current = false
+        setBusy(false)
+      }
     }
   }
 
-  function speakSceneReport(message: string) {
-    if (!speechEnabledRef.current) return
-    try { speakText(message, 1, undefined, setStatus) }
-    catch { setStatus('Gemini described the scene, but spoken playback is unavailable. Check your browser audio settings.') }
+  function speakSceneReport(message: string, onEnd?: () => void): boolean {
+    if (!speechEnabledRef.current) { onEnd?.(); return false }
+    try {
+      speakText(message, 1, onEnd, setStatus)
+      return true
+    } catch {
+      setStatus('Gemini described the scene, but spoken playback is unavailable. Check your browser audio settings.')
+      onEnd?.()
+      return false
+    }
   }
 
   function enableSpokenDescriptions() {
