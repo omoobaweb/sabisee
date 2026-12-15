@@ -162,6 +162,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
       narrationOwnsLock = speakSceneReport(description, () => {
+        playReadyBeep()
         busyRef.current = false
         setBusy(false)
         setStatus('Description finished. Tap the middle of the screen to capture another image.')
