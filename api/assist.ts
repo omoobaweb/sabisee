@@ -18,7 +18,7 @@ const MAX_CONTEXT_CHARS = 5000
 const RATE_LIMIT_PER_MINUTE = 20
 // Set GEMINI_MODEL in the deployment environment to any free-tier Gemini model that accepts image input.
 // See https://ai.google.dev/gemini-api/docs/models for current model IDs.
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite'
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
 
 export const config = { maxDuration: 30, api: { bodyParser: { sizeLimit: '6mb' } } }
 
@@ -180,10 +180,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     })
     if (!upstream.ok) {
       const code = upstream.status
-      if (code === 429) return reply(res, 429, { error: 'Gemini is busy or its free-tier request limit has been reached. Please wait and try again.' })
-      if (code === 400 || code === 403 || code === 404) return reply(res, 503, { error: 'Gemini rejected this request, the API key or the configured model. Check GEMINI_API_KEY and GEMINI_MODEL.' })
-      if (code === 401) return reply(res, 503, { error: 'Gemini API credentials are not valid. Contact the SabiSee administrator.' })
-      return reply(res, 502, { error: 'Gemini could not complete this request. Please try again.' })
+      const failure = await upstream.json().catch(() => ({})) as {
+        error?: { message?: string; status?: string }
+      }
+      const upstreamMessage = failure.error?.message || ''
+      const diagnostic = upstreamMessage.toLowerCase()
+      // Keep provider details in server logs for debugging, but never expose credentials or raw responses.
+      console.error('[SabiSee Gemini]', { status: code, model: resolveModel(), providerStatus: failure.error?.status, message: upstreamMessage.slice(0, 500) })
+
+      if (code === 429) {
+        return reply(res, 429, { error: 'Gemini quota or rate limit reached. On the Free Tier, wait for the quota to reset; check your project usage and limits in Google AI Studio.' })
+      }
+      if (code === 401 || diagnostic.includes('api key not valid') || diagnostic.includes('invalid api key')) {
+        return reply(res, 503, { error: 'Google rejected the Gemini API key. Check that GEMINI_API_KEY is an active key from the intended Google AI Studio project.' })
+      }
+      if (code === 403 && (diagnostic.includes('free tier') || diagnostic.includes('project') || diagnostic.includes('permission'))) {
+        return reply(res, 503, { error: 'Google denied Gemini API access for this project. Check the project status and billing tier in Google AI Studio. A model change or a new key in the same restricted project may not resolve this.' })
+      }
+      if (code === 403) {
+        return reply(res, 503, { error: 'Google denied this Gemini request. Check the API key restrictions and Gemini API access for its Google Cloud project.' })
+      }
+      if (code === 404) {
+        return reply(res, 503, { error: `The Gemini model "${resolveModel()}" is unavailable to this project. Check GEMINI_MODEL and the models enabled for this project.` })
+      }
+      if (code === 400) {
+        return reply(res, 400, { error: 'Google rejected the Gemini request. Check the image format, request configuration and model compatibility.' })
+      }
+      if (code >= 500) {
+        return reply(res, 502, { error: 'Google Gemini is temporarily unavailable or overloaded. Please try again shortly.' })
+      }
+      return reply(res, 502, { error: `Gemini request failed (HTTP ${code}). Check the SabiSee server logs for the provider diagnostic.` })
     }
     const data = await upstream.json() as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>
