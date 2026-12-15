@@ -188,7 +188,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       if (!ready.available) throw new Error(ready.reason)
       const description = await cloudDescribeFrame(
         snapshot,
-        'Describe this single captured image for a blind or low-vision user. Ground every statement in visible evidence. Start with the main subject or overall scene, then explain important objects, their positions and relationships, and any clearly readable text. Be concise, natural and useful when spoken aloud. Clearly state uncertainty. Do not infer identity or sensitive traits, exact distances, danger, or whether a route is safe.'
+        'Describe this captured image for a blind or low-vision user. First orient the listener to the scene and proactively report visible people: how many are clearly present, where they are positioned, distinguishable visible clothing or accessories, posture, and clearly observable actions or interactions. Use neutral references such as “the person in the blue shirt on your left” so the user can ask follow-up questions. Then describe the most important objects, their positions and relationships, and any clearly readable text. Ground every statement in visible evidence, be concise and natural when spoken aloud, and state uncertainty. Never identify anyone, claim to recognise a familiar person, match faces to names or reference images, or infer sensitive personal traits or emotions. Do not estimate exact distances, assess hazards, or advise whether a route is safe.'
       )
       if (!activeRef.current) return
       setLastSummary(description)
@@ -338,7 +338,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       if (!ready.available) throw new Error(ready.reason)
       const answer = await cloudDescribeFrame(
         video,
-        'Answer the user using only evidence visible in this camera image. State uncertainty plainly. Do not infer identity or sensitive traits, exact distances, danger, or route safety. If the requested detail is not visible, say so.',
+        'Answer the user using only evidence visible in this camera image. When asked about a person, refer to visible, non-sensitive details such as their position, clothing, posture, and observable action; use the same neutral visual description consistently within this answer. Never identify someone, match a face to a name or reference image, claim to recognise a familiar person, or infer sensitive traits or emotions. State uncertainty plainly. Do not estimate exact distances, assess danger, or advise on route safety. If the requested detail is not visible, say so.',
         prompt
       )
       if (!activeRef.current) return
