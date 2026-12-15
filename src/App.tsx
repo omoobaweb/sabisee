@@ -43,7 +43,6 @@ export default function App() {
     window.addEventListener('online', updateConnection)
     window.addEventListener('offline', updateConnection)
     // While online, quietly prepare the on-device reader so the offline backup is cached and ready.
-    const warmUp = window.setTimeout(() => { if (navigator.onLine) warmUpOcr() }, 4000)
     return () => {
       window.clearTimeout(warmUp)
       window.removeEventListener('online', updateConnection)
