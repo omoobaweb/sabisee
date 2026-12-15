@@ -44,7 +44,7 @@ GitHub Actions runs dependency installation, TypeScript checking and the product
 
 ## Online-first and offline fallback
 
-SabiSee automatically selects online mode when the browser reports an internet connection and switches to offline mode when the connection is lost. The connection indicator updates live. Local OCR, object recognition, speech playback and saved-library features remain available as supported by the browser and previously cached models/assets. Cloud AI remains a separate, per-request consent action: online mode does not silently upload camera frames, reading text or personal context. If a cloud request cannot connect, local reading and visual features remain available.
+SabiSee automatically selects online mode when the browser reports an internet connection and switches to offline mode when the connection is lost. The connection indicator updates live. Local OCR, object recognition, speech playback and saved-library features remain available as supported by the browser and previously cached models/assets. Cloud AI (Gemini) is used first only after the user opts in once (Phase 10); until then, and whenever the user declines, nothing is uploaded. If a cloud request cannot connect, fails or times out, local reading and visual features take over automatically.
 
 The app shell is precached by the PWA service worker. OCR worker/core/language files are cached after the browser successfully downloads them. The first OCR run therefore needs an internet connection; after the required assets have been cached, OCR can work offline. Browser storage eviction and device/browser differences may affect retention, so offline operation must be tested on target devices.
 
@@ -52,7 +52,7 @@ The app shell is precached by the PWA service worker. OCR worker/core/language f
 
 - Camera access is requested only after the user chooses Scan a page or accepts the Auto Mode launch invitation.
 - The app requests video only when scanning or starting Auto Mode. Microphone access is requested only when the user taps the voice-command control.
-- Images are processed locally for OCR; there is no cloud upload in this phase.
+- Images are processed locally for OCR unless the user has opted in to Gemini cloud AI (Phase 10); see that section for exactly what is sent.
 - Saved readings stay in the browser's local IndexedDB storage.
 
 ## Known limitations
@@ -117,3 +117,16 @@ Phase 8 improves the local library with title-and-content search, saved-document
 ## Phase 9 — Portable Library Backup
 
 Phase 9 adds a versioned JSON backup export and restore flow for the local reading library. Users can export their saved readings to a file and restore them later on the same or another browser/device. Restore merges by document ID: matching IDs are updated and other records are retained. Backups are user-managed files and are not uploaded to SabiSee. Keep backup files private because they contain the full text of saved readings.
+
+
+## Phase 10 — Gemini first, on-device backup
+
+SabiSee now reads pages and describes scenes with Google Gemini first when the user has opted in and the device is online, and falls back to on-device Tesseract OCR and object detection when offline, when Gemini fails, or after a timeout.
+
+- **One-time consent.** A spoken-and-visible card asks once whether to use Gemini when online. The choice is stored on the device and can be changed in Access settings. Declining keeps everything on the device.
+- **What is sent.** Only the single photo or camera frame being read or described (downscaled to at most 1600 px for reading and 1024 px for scene descriptions), plus short on-device context for scene descriptions. Video is never streamed. In Auto Mode, automatic scene narration calls Gemini at most about every ten seconds; explicit requests are always honoured.
+- **Free tier.** Set `GEMINI_MODEL` to a free-tier Gemini model that accepts images (see https://ai.google.dev/gemini-api/docs/models). If unset it defaults to `gemini-2.5-flash-lite`. Google states that content sent on the free tier may be used to improve its products, so users are told not to scan private documents; use a paid key for production handling of sensitive material.
+- **Rate limiting.** 20 requests per minute per anonymous device id (falling back to IP), so many users on one mobile carrier IP do not block each other.
+- **Reading flow.** Scan, upload or Auto Mode text reading now uses `src/lib/reader.ts`. After a successful scan the text is read aloud automatically.
+
+See [Phase 10 status](docs/PHASE10_STATUS.md).

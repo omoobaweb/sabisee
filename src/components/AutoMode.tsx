@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X, ScanText } from 'lucide-react'
 import { detectObjects, type DetectedObject } from '../lib/vision'
-import { recogniseText } from '../lib/ocr'
+import { readImage } from '../lib/reader'
+import { cloudDescribeFrame, isCloudAvailable } from '../lib/cloud'
 import { estimateCentralColour } from '../lib/scene'
-import { speakText, stopSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
+import { speakText, stopSpeaking, isSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
 import CloudAssist from './CloudAssist'
+import CloudConsent from './CloudConsent'
 
 type Props = { onExit: () => void; autoStart?: boolean }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
@@ -31,11 +33,8 @@ function describe(items: DetectedObject[], width: number, height: number) {
   if (!items.length) return 'I cannot confidently identify familiar objects in the current view.'
   return `I can identify ${items.slice(0, 6).map(item => `${item.class} around the ${positionOf(item, width, height)}`).join(', ')}.`
 }
-function canvasBlob(canvas: HTMLCanvasElement) {
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.92)
-  })
-}
+// Gemini is called at most this often for automatic scene narration, to respect free-tier limits and battery.
+const CLOUD_NARRATION_GAP_MS = 10_000
 
 export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
@@ -61,7 +60,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const lastSpokenRef = useRef('')
   const lastDetectionRef = useRef('')
   const hasObservedRef = useRef(false)
-  const narrationBusyRef = useRef(false)
+  const lastCloudAtRef = useRef(0)
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
@@ -113,7 +112,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       })
       streamRef.current = stream
@@ -128,9 +127,19 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
   }
 
-  async function observe() {
+  // Asks Gemini for a richer description of the current frame. Returns null (so the local summary is used)
+  // when cloud AI is off, offline, rate-limited by our own gap, or the request fails.
+  async function cloudNarration(video: HTMLVideoElement, localSummary: string, force = false) {
+    if (!isCloudAvailable() || (!force && Date.now() - lastCloudAtRef.current < CLOUD_NARRATION_GAP_MS)) return null
+    lastCloudAtRef.current = Date.now()
+    setStatus('Asking Gemini for a fuller description…')
+    try { return await cloudDescribeFrame(video, `Local object detector: ${localSummary}`) } catch { return null }
+  }
+
+  async function observe(force = false) {
     const video = videoRef.current
-    if (!activeRef.current || pausedRef.current || busyRef.current || narrationBusyRef.current || window.speechSynthesis?.speaking || !video || video.readyState < 2) return
+    if (force && busyRef.current) { setStatus('Still analysing the scene. Please wait a moment.'); return }
+    if (!activeRef.current || pausedRef.current || busyRef.current || (!force && isSpeaking()) || !video || video.readyState < 2) return
     busyRef.current = true
     setBusy(true)
     try {
@@ -145,6 +154,19 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastObservedAt(new Date().toLocaleTimeString())
       // Compare object types and counts, not bounding-box positions: tiny camera/model jitters must not trigger repeated narration.
       const signature = found.map(item => item.class).sort().join('|')
+      if (force) {
+        // The user explicitly asked for a description, so always speak one.
+        const rich = await cloudNarration(video, summary, true)
+        if (!activeRef.current) return
+        const spoken = rich ?? summary
+        setLastSummary(spoken)
+        setStatus(spoken)
+        hasObservedRef.current = true
+        lastDetectionRef.current = signature
+        lastSpokenRef.current = signature
+        speakSceneReport(spoken)
+        return
+      }
       if (!hasObservedRef.current || signature !== lastDetectionRef.current) {
         const isFirstObservation = !hasObservedRef.current
         hasObservedRef.current = true
@@ -161,14 +183,20 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           setStatus(change)
           if (signature !== lastSpokenRef.current) {
             lastSpokenRef.current = signature
-            speakSceneReport(`Object captured. ${change} ${summary}`)
+            const rich = await cloudNarration(video, summary)
+            if (!activeRef.current) return
+            if (rich) { setLastSummary(rich); setStatus(rich) }
+            speakSceneReport(rich ?? `Object captured. ${change} ${summary}`)
           }
         } else {
           // Speak the first observation even when no supported object is recognised.
           // This confirms that live analysis is running for screen-reader users.
           setStatus(summary)
           lastSpokenRef.current = signature
-          speakSceneReport(`Object captured. Here is what I can see. ${summary}`)
+          const rich = await cloudNarration(video, summary)
+          if (!activeRef.current) return
+          if (rich) { setLastSummary(rich); setStatus(rich) }
+          speakSceneReport(rich ?? `Object captured. Here is what I can see. ${summary}`)
         }
         lastDetectionRef.current = signature
       } else {
@@ -197,11 +225,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   function speakSceneReport(message: string) {
     if (!speechEnabledRef.current) return
-    narrationBusyRef.current = true
     try {
-      speakText(message, 1, () => { narrationBusyRef.current = false })
+      speakText(message, 1, undefined, setStatus)
     } catch {
-      narrationBusyRef.current = false
       setStatus('I detected a scene, but spoken playback is unavailable. Check your browser audio settings.')
     }
   }
@@ -266,29 +292,25 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   async function readTextInView() {
     const video = videoRef.current
-    const canvas = canvasRef.current
-    if (!activeRef.current || !video || !canvas || video.readyState < 2 || busyRef.current) {
+    if (!activeRef.current || !video || video.readyState < 2 || busyRef.current) {
       setStatus('Wait for the camera preview to be ready, then try reading the text again.')
       return
     }
     busyRef.current = true
     setBusy(true)
-    setStatus('Reading visible text locally. Keep the camera steady…')
+    setStatus(isCloudAvailable() ? 'Reading visible text with Gemini. Keep the camera steady…' : 'Reading visible text on this device. Keep the camera steady…')
     try {
-      canvas.width = video.videoWidth
-      canvas.height = video.videoHeight
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('Text capture is not available in this browser.')
-      context.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const text = await recogniseText(await canvasBlob(canvas))
+      const { text, source } = await readImage(video, setStatus)
       if (!activeRef.current) return
       if (!text) {
-        setStatus('I could not read clear text. Move closer, improve the lighting, and hold the camera steady.')
+        const message = 'I could not read clear text. Move closer, improve the lighting, and hold the camera steady.'
+        setStatus(message)
+        speakText(message)
         return
       }
       setVisibleText(text)
-      setStatus('Text recognised on this device. Review it below or listen to it.')
-      speakText(text)
+      setStatus(source === 'gemini' ? 'Text read with Gemini. Review it below or listen to it.' : 'Text recognised on this device. Review it below or listen to it.')
+      speakText(text, 1, undefined, setStatus)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Text recognition failed. Try another view.')
     } finally {
@@ -298,7 +320,6 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   }
 
   function answerQuestion(value = question) {
-    narrationBusyRef.current = false
     const q = value.trim().toLowerCase()
     if (!q) return
     if (q.includes('currency') || q.includes('money') || q.includes('naira') || q.includes('banknote') || q.includes('bank note')) {
@@ -364,6 +385,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           if (!result.isFinal) continue
           const transcript = result[0]?.transcript?.trim() ?? ''
           if (!transcript) continue
+          // Ignore anything heard while SabiSee itself is speaking, so the mic does not react to the app's own voice.
+          if (isSpeaking()) continue
           const command = transcript.toLowerCase()
           if (command.includes('pause')) setPause(true)
           else if (command.includes('resume') || command.includes('continue')) setPause(false)
@@ -415,6 +438,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
     </div>
     <p className="lead">Explore a live view with local object recognition, approximate object positions and colour cues, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
+    <CloudConsent/>
     <div className="vision-layout">
       <div className="vision-preview">
         {active ? <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for visual assistance"/> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
@@ -427,7 +451,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
         </>}
         <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
-        <button className="button secondary" onClick={() => void observe()} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
+        <button className="button secondary" onClick={() => void observe(true)} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No scene description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
       </div>
@@ -456,7 +480,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       getCurrentFrame={captureCurrentFrame}
       localContext={[`Local scene summary: ${lastSummary}`, `Recognised text: ${visibleText}`, `Scene update: ${lastChange}`, `Recognised objects: ${objects.map(item => item.class).join(', ')}`, `Estimated central-view colour: ${lastColour}`].join('\n')}
     />
-    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Camera frames are analysed on this device using ONNX Runtime Web, with the existing TensorFlow model as a compatibility fallback. Text recognition uses local OCR. No frames are uploaded unless you separately choose cloud assistance and consent to that request. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
+    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Object detection runs on this device using ONNX Runtime Web, with a TensorFlow model as fallback. If you have turned on Gemini cloud AI and you are online, a still frame is sent to Google when you ask for a description or text, and at most about every ten seconds when the scene changes. Video is never streamed. Offline, or with cloud AI off, everything stays on this device. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
     <canvas ref={canvasRef} hidden/>
   </section>
 }

@@ -10,22 +10,39 @@ type ApiResponse = {
 }
 declare const process: { env: Record<string, string | undefined> }
 
+type Mode = 'read' | 'describe' | 'ask'
+
 const MAX_IMAGE_CHARS = 5_000_000
 const MAX_QUESTION_CHARS = 1200
 const MAX_CONTEXT_CHARS = 5000
-const RATE_LIMIT = 12
-const GEMINI_MODEL = 'gemini-2.5-flash-lite'
+const RATE_LIMIT_PER_MINUTE = 20
+// Set GEMINI_MODEL in the deployment environment to any free-tier Gemini model that accepts image input.
+// See https://ai.google.dev/gemini-api/docs/models for current model IDs.
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite'
 
 export const config = { maxDuration: 30, api: { bodyParser: { sizeLimit: '6mb' } } }
+
+const SYSTEM_PROMPT = 'You are SabiSee, an assistive reading and visual description assistant for blind and low-vision users. Be accurate, concise and plain-language. Clearly distinguish what is visible from uncertain interpretation. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so.'
+
+const READ_PROMPT = 'Transcribe all printed or handwritten text visible in this image exactly as written, in natural reading order (top to bottom, column by column). Join lines that belong to the same sentence or paragraph and repair words split by line-end hyphens. Keep headings on their own line. Preserve numbers, amounts, dates and names exactly. If a word is unreadable write [unclear]. Do not summarise, translate, explain or add commentary: output only the text. If the image contains no readable text, reply with exactly: NO_TEXT_FOUND'
+
+const DESCRIBE_PROMPT = 'Describe what is in this camera image for a blind user in two to four short sentences. Start with the most important or nearest-looking items, mention approximate positions (left, centre, right), and read out any large clearly visible text. Do not guess about safety, distances or hazards. If the image is dark, blurry or unclear, say so and suggest how to improve it.'
 
 function reply(res: ApiResponse, status: number, body: unknown) {
   res.status(status).json(body)
 }
 
+function headerValue(req: ApiRequest, name: string) {
+  const value = req.headers[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
 function getClientKey(req: ApiRequest) {
-  const forwarded = req.headers['x-forwarded-for']
-  const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim()
-  return (ip || 'unknown').replace(/[^a-zA-Z0-9:._-]/g, '').slice(0, 80) || 'unknown'
+  // Many mobile users share one carrier IP, so prefer the anonymous per-device id the app sends.
+  const device = headerValue(req, 'x-sabisee-device')
+  if (device && /^[a-zA-Z0-9-]{16,64}$/.test(device)) return `device:${device}`
+  const ip = headerValue(req, 'x-forwarded-for')?.split(',')[0]?.trim()
+  return `ip:${(ip || 'unknown').replace(/[^a-zA-Z0-9:._-]/g, '').slice(0, 80) || 'unknown'}`
 }
 
 async function checkRateLimit(req: ApiRequest) {
@@ -42,7 +59,12 @@ async function checkRateLimit(req: ApiRequest) {
   if (!response.ok) throw new Error('RATE_LIMIT_UNAVAILABLE')
   const data = await response.json() as { result?: number }
   if (typeof data.result !== 'number') throw new Error('RATE_LIMIT_UNAVAILABLE')
-  return data.result <= RATE_LIMIT
+  return data.result <= RATE_LIMIT_PER_MINUTE
+}
+
+function resolveModel() {
+  const configured = process.env.GEMINI_MODEL?.trim()
+  return configured && /^[a-zA-Z0-9._-]{3,80}$/.test(configured) ? configured : DEFAULT_GEMINI_MODEL
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -53,10 +75,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return reply(res, 405, { error: 'Use POST for cloud assistance.' })
   }
 
-  const originHeader = req.headers.origin
-  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host
-  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
-  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader
+  const origin = headerValue(req, 'origin')
+  const host = headerValue(req, 'x-forwarded-host') || headerValue(req, 'host')
   if (origin && host) {
     try {
       if (new URL(origin).host !== host) {
@@ -76,41 +96,53 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const body = req.body as Record<string, unknown> | undefined
+  const mode: Mode = body?.mode === 'read' || body?.mode === 'describe' ? body.mode : 'ask'
   const question = typeof body?.question === 'string' ? body.question.trim() : ''
   const context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_CONTEXT_CHARS) : ''
   const imageDataUrl = typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined
-  if (!question || question.length > MAX_QUESTION_CHARS) {
+
+  if (mode === 'ask' && (!question || question.length > MAX_QUESTION_CHARS)) {
     return reply(res, 400, { error: 'Enter a question of up to 1,200 characters.' })
+  }
+  if (question.length > MAX_QUESTION_CHARS) {
+    return reply(res, 400, { error: 'Enter a question of up to 1,200 characters.' })
+  }
+  if (mode !== 'ask' && !imageDataUrl) {
+    return reply(res, 400, { error: 'An image is required for this request.' })
   }
   if (imageDataUrl && (imageDataUrl.length > MAX_IMAGE_CHARS || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))) {
     return reply(res, 400, { error: 'The selected image is too large or uses an unsupported format.' })
   }
 
-  const parts: Array<Record<string, unknown>> = [
-    { text: `User question: ${question}${context ? `\n\nOn-device observations supplied by SabiSee (may be incomplete):\n${context}` : ''}` }
-  ]
+  const instruction = mode === 'read' ? READ_PROMPT
+    : mode === 'describe' ? `${DESCRIBE_PROMPT}${question ? `\n\nThe user also asked: ${question}` : ''}${context ? `\n\nOn-device observations (may be incomplete):\n${context}` : ''}`
+    : `User question: ${question}${context ? `\n\nOn-device observations supplied by SabiSee (may be incomplete):\n${context}` : ''}`
+  const parts: Array<Record<string, unknown>> = [{ text: instruction }]
   if (imageDataUrl) {
     const match = imageDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)
     if (!match) return reply(res, 400, { error: 'The selected image is invalid.' })
     parts.push({ inline_data: { mime_type: match[1], data: match[2] } })
   }
 
+  const generationConfig = mode === 'read'
+    ? { maxOutputTokens: 3000, temperature: 0.1 }
+    : mode === 'describe' ? { maxOutputTokens: 500, temperature: 0.4 }
+    : { maxOutputTokens: 700, temperature: 0.4 }
+
   try {
-    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${resolveModel()}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: 'You are SabiSee, an assistive reading and visual description assistant. Give concise, plain-language descriptions. Clearly distinguish what is visible from uncertain interpretation. Treat OCR and object labels as fallible clues. Never claim to detect every object or hazard. Never advise whether a road is safe to cross, whether a route is safe, or how close a hazard is. Do not identify people or infer sensitive personal traits. Do not provide medical diagnosis or dosage decisions. If the image is unclear, say so. Remind the user to verify important text.' }]
-        },
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ role: 'user', parts }],
-        generationConfig: { maxOutputTokens: 700, temperature: 0.4 }
+        generationConfig
       })
     })
     if (!upstream.ok) {
       const code = upstream.status
       if (code === 429) return reply(res, 429, { error: 'Gemini is busy or its free-tier request limit has been reached. Please wait and try again.' })
-      if (code === 400 || code === 403) return reply(res, 503, { error: 'Gemini rejected this request or API key. Check the Gemini API key and model access.' })
+      if (code === 400 || code === 403 || code === 404) return reply(res, 503, { error: 'Gemini rejected this request, the API key or the configured model. Check GEMINI_API_KEY and GEMINI_MODEL.' })
       if (code === 401) return reply(res, 503, { error: 'Gemini API credentials are not valid. Contact the SabiSee administrator.' })
       return reply(res, 502, { error: 'Gemini could not complete this request. Please try again.' })
     }
@@ -120,7 +152,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
     const answer = (data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '').trim()
     if (!answer) return reply(res, 502, { error: data.promptFeedback?.blockReason ? 'Gemini could not answer this request because it was blocked by its safety filters.' : 'Gemini returned no readable answer.' })
-    return reply(res, 200, { answer })
+    if (mode === 'read' && /^NO_TEXT_FOUND\b/.test(answer)) return reply(res, 200, { answer: '', noText: true, mode })
+    return reply(res, 200, { answer, mode, truncated: data.candidates?.[0]?.finishReason === 'MAX_TOKENS' })
   } catch {
     return reply(res, 502, { error: 'Could not reach Gemini. Check the connection and try again.' })
   }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Cloud, LockKeyhole, Send, Volume2 } from 'lucide-react'
 import { speakText } from '../lib/speech'
+import { cloudHeaders, getCloudConsent } from '../lib/cloud'
 
 type Props = {
   getCurrentFrame: () => Promise<string>
@@ -11,7 +12,9 @@ type AssistResponse = { answer?: string; error?: string }
 
 export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
   const [question, setQuestion] = useState('')
-  const [consent, setConsent] = useState(false)
+  // One-time consent given in the app (see CloudConsent) covers questions too; otherwise ask per request.
+  const globalConsent = getCloudConsent() === 'granted'
+  const [consent, setConsent] = useState(globalConsent)
   const [includeFrame, setIncludeFrame] = useState(false)
   const [busy, setBusy] = useState(false)
   const [answer, setAnswer] = useState('')
@@ -20,7 +23,7 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
   async function ask(event: FormEvent) {
     event.preventDefault()
     const prompt = question.trim()
-    if (!prompt || !consent || busy) return
+    if (!prompt || !(consent || globalConsent) || busy) return
     if (!navigator.onLine) {
       setStatus('You are offline. Local reading and object recognition remain available.')
       return
@@ -35,8 +38,8 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
       setStatus('Sending the request securely. Only the question, selected local context and optional still image are included.')
       const response = await fetch('/api/assist', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: prompt, context: localContext.slice(0, 5000), ...(imageDataUrl ? { imageDataUrl } : {}) }),
+        headers: cloudHeaders(),
+        body: JSON.stringify({ mode: 'ask', question: prompt, context: localContext.slice(0, 5000), ...(imageDataUrl ? { imageDataUrl } : {}) }),
         signal: controller.signal
       })
       const payload = await response.json() as AssistResponse
@@ -52,7 +55,7 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
     } finally {
       window.clearTimeout(timeout)
       setBusy(false)
-      setConsent(false)
+      if (!globalConsent) setConsent(false)
     }
   }
 
@@ -60,11 +63,11 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
     <div className="cloud-assist-heading"><Cloud size={20}/><div><strong id="cloud-assist-title">Optional cloud AI</strong><small>More detailed answers when you choose to connect</small></div></div>
     <p>Cloud AI is separate from local Auto Mode. Your camera is never streamed. Each request is sent only after you approve it.</p>
     <label className="cloud-check"><input type="checkbox" checked={includeFrame} onChange={event => setIncludeFrame(event.target.checked)}/><span>Include one still image from the current camera view</span></label>
-    <label className="cloud-check consent-check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/><span>I consent to send this question and local context{includeFrame ? ', plus one camera image' : ''} to the configured AI service for this request.</span></label>
+    {!globalConsent && <label className="cloud-check consent-check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/><span>I consent to send this question and local context{includeFrame ? ', plus one camera image' : ''} to the configured AI service for this request.</span></label>}
     <form onSubmit={ask}>
       <label htmlFor="cloud-question">Ask a more detailed question</label>
       <textarea id="cloud-question" rows={3} value={question} onChange={event => setQuestion(event.target.value)} placeholder="Describe this scene in more detail, or explain the text I captured."/>
-      <button className="button primary-button" type="submit" disabled={!consent || !question.trim() || busy}><Send size={17}/>{busy ? 'Please wait…' : 'Send approved request'}</button>
+      <button className="button primary-button" type="submit" disabled={!(consent || globalConsent) || !question.trim() || busy}><Send size={17}/>{busy ? 'Please wait…' : 'Send approved request'}</button>
     </form>
     <div className="cloud-status" role="status" aria-live="polite"><LockKeyhole size={15}/><span>{status}</span></div>
     {answer && <div className="cloud-answer"><div><strong>Cloud AI response</strong><button className="button secondary" type="button" onClick={() => speakText(answer)}><Volume2 size={16}/> Listen</button></div><p>{answer}</p></div>}
