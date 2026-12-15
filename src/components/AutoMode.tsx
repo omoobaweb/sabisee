@@ -192,10 +192,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
       narrationOwnsLock = speakSceneReport(description, () => {
-        busyRef.current = false
-        setBusy(false)
         setStatus('You can tap again to scan another thing.')
-        speakText('You can tap again to scan another thing.', 1, () => playReadyBeep())
+        speakText('You can tap again to scan another thing.', 1, () => {
+          busyRef.current = false
+          setBusy(false)
+          playReadyBeep()
+        })
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gemini could not analyse this image.'
