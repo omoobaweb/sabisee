@@ -70,9 +70,14 @@ function resolveModel() {
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Vary', 'Origin')
+  if (req.method === 'GET') {
+    const geminiConfigured = !!process.env.GEMINI_API_KEY
+    const rateLimitConfigured = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN
+    return reply(res, 200, { ok: geminiConfigured && rateLimitConfigured, geminiConfigured, rateLimitConfigured })
+  }
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
-    return reply(res, 405, { error: 'Use POST for cloud assistance.' })
+    res.setHeader('Allow', 'GET, POST')
+    return reply(res, 405, { error: 'Use GET to check availability or POST for cloud assistance.' })
   }
 
   const origin = headerValue(req, 'origin')
