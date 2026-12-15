@@ -24,6 +24,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
   const [paused, setPaused] = useState(false)
   const [micOn, setMicOn] = useState(false)
+  const [voiceConversation, setVoiceConversation] = useState(false)
   const [speechEnabled, setSpeechEnabled] = useState(true)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Start the camera to begin Gemini visual assistance.')
@@ -38,6 +39,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const streamRef = useRef<MediaStream | null>(null)
   const recognitionRestartRef = useRef<number | null>(null)
   const listeningWantedRef = useRef(false)
+  const voiceConversationRef = useRef(false)
   const recognitionRef = useRef<RecognitionLike | null>(null)
   const lastReadinessAtRef = useRef(0)
   const activeRef = useRef(false)
@@ -125,6 +127,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       playReadyBeep()
       if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to scan.')
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
+    if (active) startVoiceCommands(false)
   }, [active])
 
   async function resumePreviewAfterScan() {
@@ -293,6 +296,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     streamRef.current = null
     if (videoRef.current) videoRef.current.srcObject = null
     setMicOn(false)
+    voiceConversationRef.current = false
+    setVoiceConversation(false)
     setActive(false)
     setPaused(false)
     stopSpeaking()
@@ -396,14 +401,15 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
   }
 
-  function startVoiceCommands() {
+  function startVoiceCommands(manualConversation = false) {
     const Recognition = (window as RecognitionWindow).SpeechRecognition ?? (window as RecognitionWindow).webkitSpeechRecognition
     if (!Recognition) {
-      setStatus('Voice commands are not supported by this browser. Use the on-screen question field and controls instead.')
+      setStatus('Hands-free wake-word listening is not supported by this browser. Use the scan button instead.')
       return
     }
     if (listeningWantedRef.current) return
     listeningWantedRef.current = true
+    voiceConversationRef.current = manualConversation
     try {
       const recognition = new Recognition()
       recognition.lang = 'en-NG'
@@ -415,7 +421,14 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           if (!result.isFinal) continue
           const transcript = result[0]?.transcript?.trim() ?? ''
           if (!transcript || isSpeaking()) continue
-          void answerQuestion(transcript)
+          // Accept common speech-recognition renderings of the spoken wake word "Sabi" (sa bee).
+          const normalized = transcript.toLowerCase().replace(/[^a-z\\s]/g, ' ').replace(/\\s+/g, ' ').trim()
+          const heardSabi = /(?:^|\\s)(?:sabi|sa bee|sah bee|sahbi)(?:$|\\s)/i.test(normalized)
+          if (heardSabi) {
+            if (activeRef.current && !pausedRef.current && !busyRef.current) void captureAndDescribe()
+            continue
+          }
+          if (voiceConversationRef.current) void answerQuestion(transcript)
         }
       }
       recognition.onerror = event => {
@@ -433,7 +446,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       recognitionRef.current = recognition
       recognition.start()
       setMicOn(true)
-      setStatus('I am listening. Ask about what Gemini can see, or say pause, resume, read text, or stop camera.')
+      setStatus('Wake-word listening is on. Say “Sabi” to scan hands-free.')
     } catch {
       listeningWantedRef.current = false
       setMicOn(false)
@@ -442,14 +455,16 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   }
 
   function toggleVoiceCommands() {
-    if (listeningWantedRef.current) {
-      listeningWantedRef.current = false
-      if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
-      recognitionRestartRef.current = null
-      recognitionRef.current?.stop()
-      setMicOn(false)
-      setStatus('Voice listening paused. Tap the voice button to talk again.')
-    } else startVoiceCommands()
+    const next = !voiceConversationRef.current
+    voiceConversationRef.current = next
+    setVoiceConversation(next)
+    if (next && !listeningWantedRef.current) startVoiceCommands(true)
+    setStatus(next
+      ? 'Voice conversation is on. Say “Sabi” to scan, or ask a question about the current view.'
+      : 'Wake-word listening remains on. Say “Sabi” to scan hands-free.')
+    if (speechEnabledRef.current) speakText(next
+      ? 'Voice conversation is on. Say Sabi to scan, or ask a question about the current view.'
+      : 'Wake-word listening remains on. Say Sabi to scan hands-free.')
   }
 
   return <section className="workspace vision-workspace blind-first-workspace">
@@ -477,7 +492,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> Repeat or enable voice descriptions</button>
         <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
         <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{voiceConversation ? <Mic size={18}/> : <MicOff size={18}/>} {voiceConversation ? 'Voice conversation on' : 'Enable voice conversation'}</button>
         <button className="button primary-button" onClick={() => void captureAndDescribe()} disabled={!active || paused || busy}><Camera size={18}/> Capture and describe</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
