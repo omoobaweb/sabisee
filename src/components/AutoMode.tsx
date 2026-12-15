@@ -181,7 +181,10 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   function speakSceneReport(message: string, onEnd?: () => void): boolean {
     if (!speechEnabledRef.current) { onEnd?.(); return false }
     try {
-      speakText(message, 1, onEnd, setStatus)
+      speakText(message, 1, onEnd, errorMessage => {
+        setStatus(errorMessage)
+        onEnd?.()
+      })
       return true
     } catch {
       setStatus('Gemini described the scene, but spoken playback is unavailable. Check your browser audio settings.')
