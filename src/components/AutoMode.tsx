@@ -420,7 +420,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         {!paused && <button className="capture-center-button" type="button" onClick={() => void captureAndDescribe()} disabled={busy} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
           <Camera size={30}/><strong>{busy ? 'Reading…' : 'Tap the middle to scan'}</strong>
         </button>}
-      </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong></div>}
+      </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
       <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'READING' : 'READY' : 'CAMERA OFF'}</div>
     </div>
     <div className="vision-status" role="status" aria-live="polite">
