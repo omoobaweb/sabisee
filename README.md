@@ -74,27 +74,27 @@ Deep navy background, royal-blue primary actions, golden-yellow accents, white t
 
 ## Phase 2 — Auto Mode and Live Vision
 
-Phase 2 adds a user-started camera mode with on-device COCO-SSD object recognition, spoken object summaries, basic questions about recognised objects, and optional browser speech-recognition commands. Use the visible typed-question and button controls when speech recognition is unsupported. Camera and microphone permissions are requested only after the user activates the relevant feature. Camera frames are processed locally; this release does not stream video or upload images to cloud AI. The model must be downloaded once before cached offline inference can be tested.
+Earlier Phase 2 iterations used on-device COCO-SSD object recognition. That detector has been retired in the current Gemini-only Auto Mode; the historical implementation is not part of the current runtime. Auto Mode now uses consent-based Gemini still-image understanding.
 
 See [Phase 2 status and device QA](docs/PHASE2_STATUS.md) for limitations and release checks. Auto Mode is not a navigation or safety system.
 
 ## Phase 3 — Live Visual Understanding
 
-Phase 3 extends Auto Mode with local English OCR of a user-selected camera frame, spoken text playback, approximate left/centre/right object placement, basic object-label change summaries and question handling based on the current frame. Camera preview startup is synchronized with the React video element lifecycle. OCR and object detection remain on-device; there is no cloud image upload. See [Phase 3 status and device QA](docs/PHASE3_STATUS.md). These features are not unrestricted scene understanding or a navigation/safety system.
+Earlier Phase 3 iterations added local OCR and object-position summaries. The current Auto Mode no longer uses local object-position or scene-colour heuristics; visible text is read through Gemini first with the on-device Tesseract fallback. See [Phase 3 status and device QA](docs/PHASE3_STATUS.md) for historical implementation context.
 
 
 ## Phase 4 — Optional Cloud AI
 
-Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint uses Google's Gemini API (`gemini-2.5-flash-lite`) and requires a Gemini API key plus Upstash Redis rate-limit configuration; it fails closed if the protection service is unavailable. Required environment variables: `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN`. The Gemini free tier has usage limits and may change. Local OCR, object detection and reading remain available without cloud AI. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
+Phase 4 adds a consent-based cloud assistance panel to Auto Mode. Users may send a text question with selected local context, and can separately choose to include one still camera frame. No continuous video is streamed. Requests go through the same-origin `/api/assist` serverless gateway; provider credentials remain server-side. The endpoint uses Google's Gemini API (`gemini-2.5-flash-lite`) and requires a Gemini API key plus Upstash Redis rate-limit configuration; it fails closed if the protection service is unavailable. Required environment variables: `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN`. The Gemini free tier has usage limits and may change. Text reading remains available without cloud AI through the on-device Tesseract OCR fallback. Visual scene understanding requires Gemini. See [Phase 4 status and deployment requirements](docs/PHASE4_STATUS.md). Cloud responses are not navigation, safety or medical advice.
 
 
 ## Phase 5 — Expanded Local Visual Understanding
 
 Phase 5 introduces ONNX Runtime Web with a compact SSD-MobileNetV1-12 INT8 model from the ONNX Model Zoo (Apache-2.0). The first run downloads the model (about 10 MB); the PWA caches it for later offline inference. The ONNX model runs through the WebAssembly CPU execution provider. If it cannot load or run, SabiSee falls back to the existing TensorFlow.js COCO-SSD model. Both paths remain on-device.
 
-The live scene summary now adds approximate upper/middle/lower and left/centre/right object placement, a rough central-view colour cue, and change comparisons that include detected positions. The question panel can report the colour cue and explain the limits of currency-note text reading. Existing local OCR continues to read printed signs, labels, packaging and visible numbers when the user explicitly requests it. Person detections remain generic and do not identify anyone.
+The earlier local-detector implementation provided approximate object positions and colour cues. Those heuristics are retired in the current Gemini-only Auto Mode. Current scene descriptions and image-grounded questions are generated from the still image sent to Gemini; text reading retains the local OCR fallback.
 
-The model is still trained on COCO categories. It does **not** provide dedicated Nigerian banknote recognition, denomination verification, counterfeit detection, unrestricted scene understanding, reliable hazard detection, depth estimation or safe navigation. Colour is estimated from the average of the central image area and is not a per-object colour detector. Important text and financial information must be checked independently.
+The retired detector used COCO categories and did not provide dedicated Nigerian banknote recognition, denomination verification, counterfeit detection, reliable hazard detection, depth estimation or safe navigation. Gemini descriptions can also be incorrect or incomplete; important text and financial information must be checked independently.
 
 See [Phase 5 status and device QA](docs/PHASE5_STATUS.md).
 
@@ -121,7 +121,7 @@ Phase 9 adds a versioned JSON backup export and restore flow for the local readi
 
 ## Phase 10 — Gemini first, on-device backup
 
-SabiSee now reads pages and describes scenes with Google Gemini first when the user has opted in and the device is online, and falls back to on-device Tesseract OCR and object detection when offline, when Gemini fails, or after a timeout.
+SabiSee now reads pages with Gemini first and Tesseract OCR as an offline/failure fallback. Auto Mode visual understanding uses Gemini only and explains when the cloud service is unavailable; it does not fall back to object detection.
 
 - **One-time consent.** A spoken-and-visible card asks once whether to use Gemini when online. The choice is stored on the device and can be changed in Access settings. Declining keeps everything on the device.
 - **What is sent.** Only the single photo or camera frame being read or described (downscaled to at most 1600 px for reading and 1024 px for scene descriptions), plus short on-device context for scene descriptions. Video is never streamed. In Auto Mode, automatic scene narration calls Gemini at most about every ten seconds; explicit requests are always honoured.
