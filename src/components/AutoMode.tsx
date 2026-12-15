@@ -36,7 +36,7 @@ function sampleFrame(video: HTMLVideoElement): number[] | null {
     const pixels = context.getImageData(0, 0, 16, 16).data
     const sample: number[] = []
     for (let i = 0; i < pixels.length; i += 16) {
-      sample.push(Math.round((pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) / 3))
+      sample.push(Math.round((pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114)))
     }
     return sample
   } catch {
@@ -167,7 +167,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     setBusy(true)
     try {
       let currentReadiness = readinessRef.current
-      if (!isCloudAvailable() || Date.now() - lastReadinessAtRef.current > 30_000) {
+      if (!isCloudAvailable() || !readinessRef.current.available || Date.now() - lastReadinessAtRef.current > 30_000) {
         currentReadiness = await refreshReadiness()
       }
       if (!activeRef.current) return
