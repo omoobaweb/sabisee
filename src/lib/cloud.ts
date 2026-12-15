@@ -164,8 +164,6 @@ export async function checkCloudReadiness(): Promise<CloudReadiness> {
       return { available: false, reason: 'The SabiSee service returned an invalid health-check response. Please try again.' }
     }
     if (!data.geminiConfigured) return { available: false, reason: 'Gemini is not configured on this deployment. Add GEMINI_API_KEY to the deployment environment and redeploy.' }
-    if (!data.rateLimitConfigured) return { available: false, reason: 'The cloud protection service is not configured. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, then redeploy.' }
-
     // This endpoint confirms configuration and API reachability only. The Gemini key,
     // model access and quota are verified by the actual image-analysis request.
     return { available: true, reason: 'SabiSee service is reachable and Gemini is configured. Gemini will be verified when you capture an image.' }

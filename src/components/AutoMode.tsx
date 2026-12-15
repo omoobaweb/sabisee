@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
 import { readImage } from '../lib/reader'
 import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
-import { speakText, stopSpeaking, isSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
+import { speakText, stopSpeaking, isSpeaking } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 import CloudConsent from './CloudConsent'
 
@@ -89,8 +89,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       autoStartAttemptedRef.current = true
       speechEnabledRef.current = true
       setSpeechEnabled(true)
-      window.speechSynthesis?.resume()
-      speakText(`Auto Mode is on. ${SPOKEN_BRAND_NAME} is opening the camera. When the camera appears, tap the middle of the screen to capture what you want me to see. I will send that picture to Gemini, then read its response aloud.`, 1, () => { void startCamera() })
+      void startCamera()
     }
   }, [autoStart])
 
@@ -122,15 +121,17 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     const video = videoRef.current
     video.srcObject = streamRef.current
     void video.play().then(() => {
-      setStatus('Camera ready. Listen for the beep, then tap the middle of the screen to capture an image for Gemini.')
+      setStatus('Camera ready. Tap the middle of the screen to scan.')
       playReadyBeep()
-      if (speechEnabledRef.current) speakText('Camera is ready. Listen for the beep, then tap the middle of the screen to capture.')
+      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to scan.')
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setStatus('Camera is not supported in this browser. Use Scan a page or upload an image from the Reader.')
+      const message = 'Camera is not supported in this browser.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
       return
     }
     try {
@@ -150,14 +151,16 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         if (speechEnabledRef.current) speakText(result.reason)
       }
     } catch {
-      setStatus('Camera permission was denied or unavailable. Allow camera access in browser settings and try again.')
+      const message = 'Camera permission was denied or unavailable. Allow camera access and try again.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
     }
   }
 
   async function captureAndDescribe() {
     const video = videoRef.current
     if (!activeRef.current || pausedRef.current || !video || video.readyState < 2 || !video.videoWidth) {
-      setStatus('The camera is not ready. Wait for the preview, then tap the middle of the screen again.')
+      setStatus('Camera is not ready yet. Please wait a moment.')
       return
     }
     if (busyRef.current) {
@@ -193,10 +196,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
       narrationOwnsLock = speakSceneReport(description, () => {
-        busyRef.current = false
-        setBusy(false)
-        setStatus('Description finished. Listen for the beep, then tap the middle of the screen to capture another image.')
-        playReadyBeep()
+        setStatus('You can tap again to scan another thing.')
+        speakText('You can tap again to scan another thing.', 1, () => {
+          busyRef.current = false
+          setBusy(false)
+          playReadyBeep()
+        })
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gemini could not analyse this image.'
@@ -407,56 +412,53 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     } else startVoiceCommands()
   }
 
-  return <section className="workspace vision-workspace">
+  return <section className="workspace vision-workspace blind-first-workspace">
     <div className="section-heading">
-      <div><div className="eyebrow"><Eye size={14}/> SABISEE LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
-      <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
+      <div><div className="eyebrow">SABISEE</div><h1>Scan</h1></div>
+      <button className="icon-button" onClick={onExit} aria-label="Exit scanning"><X/></button>
     </div>
-    <p className="lead">Gemini describes the live camera view and answers questions grounded in a still image. Text reading keeps an on-device OCR backup when Gemini is unavailable.</p>
     <CloudConsent/>
-    <div className="vision-layout">
-      <div className="vision-preview">
-        {active ? <>
-          <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for Gemini visual assistance"/>
-          {!paused && <button className="capture-center-button" type="button" onClick={() => void captureAndDescribe()} disabled={busy} aria-label="Capture image and ask Gemini to describe it">
-            <Camera size={30}/><strong>{busy ? 'Analysing…' : 'Tap here to capture'}</strong><span>{busy ? 'Please wait for the spoken response' : 'Gemini will describe what is in view'}</span>
-          </button>}
-        </> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
-        <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? paused ? 'PAUSED' : busy ? 'GEMINI ANALYSING' : 'READY · TAP TO CAPTURE' : 'CAMERA OFF'}</div>
-      </div>
+    <div className="vision-preview blind-first-preview">
+      {active ? <>
+        <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"/>
+        {!paused && <button className="capture-center-button" type="button" onClick={() => void captureAndDescribe()} disabled={busy} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
+          <Camera size={30}/><strong>{busy ? 'Reading…' : 'Tap the middle to scan'}</strong>
+        </button>}
+      </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
+      <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'READING' : 'READY' : 'CAMERA OFF'}</div>
+    </div>
+    <div className="vision-status" role="status" aria-live="polite">
+      <p>{status}</p>
+      {lastSummary && <p>{lastSummary}</p>}
+    </div>
+    <details className="vision-more-options">
+      <summary>More options</summary>
       <div className="vision-controls">
-        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> {speechEnabled ? 'Repeat / enable voice descriptions' : 'Enable spoken descriptions'}</button>
-        {!active ? <button className="button primary-button" onClick={() => void startCamera()}><Camera size={18}/> Start camera</button> : <>
-          <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
-          <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
-        </>}
+        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> Repeat or enable voice descriptions</button>
+        <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
+        <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
         <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
         <button className="button primary-button" onClick={() => void captureAndDescribe()} disabled={!active || paused || busy}><Camera size={18}/> Capture and describe</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
-        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No Gemini description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
+        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
       </div>
-    </div>
-    <div className="vision-status" role="status" aria-live="polite">
-      <strong>Gemini availability</strong><p>{readiness.reason}</p><small>{status}</small>
-      {busy && <small>Processing one captured image. Wait until SabiSee finishes speaking before capturing again.</small>}
-      {lastObservedAt && <small>Last Gemini description: {lastObservedAt}</small>}
-    </div>
-    <div className="vision-status"><strong>What Gemini sees</strong><p>{lastSummary || 'No scene description yet. Start the camera when you are ready.'}</p></div>
-    <div className="vision-status"><strong>Capture workflow</strong><p>{lastChange}</p><small>Nothing is sent to Gemini until you tap the capture area. Each tap sends one still image; the camera is not continuously analysed or streamed.</small></div>
-    <div className="vision-text-panel">
-      <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
-      {visibleText ? <p>{visibleText}</p> : <small>Choose “Read text in view” to recognise printed or displayed text.</small>}
-    </div>
-    <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
-      <label htmlFor="vision-question">Ask Gemini about the current view</label>
-      <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What is in front of me? Read the sign. Describe the room."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask Gemini</button></div>
-      <small>Your question is sent with one still camera image. Gemini can be wrong; it does not provide hazard detection, navigation, distance measurement or road-crossing advice.</small>
-    </form>
-    <CloudAssist
-      getCurrentFrame={captureCurrentFrame}
-      localContext={`Latest Gemini scene description: ${lastSummary}\nRecognised text: ${visibleText}\nLast scene update: ${lastChange}`}
-    />
-    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Auto Mode does not run an on-device object detector. With Gemini enabled and online, SabiSee sends selected still camera images for scene descriptions and image-grounded questions; it does not stream video. Text reading can fall back to on-device Tesseract OCR. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
+      <div className="vision-status">
+        <strong>Gemini availability</strong><p>{readiness.reason}</p>
+        {busy && <small>Reading the captured image.</small>}
+        {lastObservedAt && <small>Last scan: {lastObservedAt}</small>}
+        <p>{lastChange}</p>
+      </div>
+      <div className="vision-text-panel">
+        <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
+        {visibleText ? <p>{visibleText}</p> : <small>No text recognised yet.</small>}
+      </div>
+      <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
+        <label htmlFor="vision-question">Ask about the current view</label>
+        <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask a question"/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask</button></div>
+      </form>
+      <CloudAssist getCurrentFrame={captureCurrentFrame} localContext={'Latest description: ' + lastSummary + '\nRecognised text: ' + visibleText + '\nLast scan: ' + lastChange}/>
+      <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Only selected still images are sent to Gemini, not a live video stream. Do not rely on SabiSee for hazard detection or navigation.</p></div>
+    </details>
     <canvas ref={canvasRef} hidden/>
   </section>
 }

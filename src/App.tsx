@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Mic, Cloud } from 'lucide-react'
+import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Cloud } from 'lucide-react'
 import { readImage } from './lib/reader'
 import { getCloudConsent, setCloudConsent, isCloudAvailable, type CloudConsent as CloudConsentValue } from './lib/cloud'
 import CloudConsent from './components/CloudConsent'
@@ -14,8 +14,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const [cloudConsent, setCloudConsentState] = useState<CloudConsentValue>(() => getCloudConsent())
-  const [launchStage, setLaunchStage] = useState<'tap' | 'question' | 'done'>('tap')
-  const launchRecognitionRef = useRef<any>(null)
+  const [launchStage, setLaunchStage] = useState<'tap' | 'done'>('tap')
+  const welcomeCompletedRef = useRef(false)
   const [autoStart, setAutoStart] = useState(false)
   const [text, setText] = useState('')
   const [title, setTitle] = useState('Untitled reading')
@@ -38,6 +38,13 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
+    if (launchStage !== 'tap' || screen !== 'home') return
+    try {
+      speakText("You are welcome. Click anywhere to continue.", 1, () => { welcomeCompletedRef.current = true })
+    } catch { /* The first tap retries speech before continuing. */ }
+  }, [launchStage, screen])
+
+  useEffect(() => {
     void refreshDocs()
     const updateConnection = () => setIsOnline(navigator.onLine)
     window.addEventListener('online', updateConnection)
@@ -46,7 +53,6 @@ export default function App() {
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       streamRef.current?.getTracks().forEach(t => t.stop())
-      launchRecognitionRef.current?.stop?.()
       stopSpeaking()
     }
   }, [])
@@ -104,54 +110,30 @@ export default function App() {
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.'), setMessage); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function changeCloudConsent(next: CloudConsentValue) { setCloudConsent(next); setCloudConsentState(next) }
   function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
-  function beginVoiceChoice() {
-    const SpeechRecognitionAPI = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!SpeechRecognitionAPI) {
-      setMessage('Voice replies are not supported in this browser. Please tap Yes or No.')
-      return
-    }
-    try {
-      const recognition = new SpeechRecognitionAPI()
-      launchRecognitionRef.current = recognition
-      recognition.lang = 'en-NG'
-      recognition.continuous = false
-      recognition.interimResults = false
-      recognition.onresult = (event: any) => {
-        const answer = String(event.results?.[0]?.[0]?.transcript || '').toLowerCase().trim()
-        if (/\b(yes|yeah|yep|sure|okay|ok|start|please)\b/.test(answer)) chooseAutoMode()
-        else if (/\b(no|nope|not now|later)\b/.test(answer)) declineAutoMode()
-        else {
-          setMessage('I did not catch that. Please say yes or no, or tap a choice.')
-          speakText('Sorry, I did not catch that. Please say yes or no.')
-        }
-      }
-      recognition.onerror = () => setMessage('I could not hear your reply. Please tap Yes or No.')
-      recognition.onend = () => { launchRecognitionRef.current = null }
-      recognition.start()
-      setMessage('Listening. Please say yes or no.')
-    } catch {
-      setMessage('Voice input could not start. Please tap Yes or No.')
-    }
-  }
   function startLaunchConversation() {
     if (launchStage !== 'tap') return
-    setLaunchStage('question')
-    setMessage('Welcome message playing. Listening for your choice next.')
-    try {
-      speakText(`Welcome to ${SPOKEN_BRAND_NAME}. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.`, 1, beginVoiceChoice)
-    } catch {
-      setMessage('Would you like to activate Auto Mode? Say yes or no, or tap one of the choices.')
+    const continueToScan = () => {
+      setLaunchStage('done')
+      setAutoStart(true)
+      setScreen('auto')
+      setMessage('Opening the camera.')
     }
+    if (!welcomeCompletedRef.current) {
+      stopSpeaking()
+      try {
+        speakText("You are welcome. Click anywhere to continue.", 1, () => {
+          welcomeCompletedRef.current = true
+          continueToScan()
+        })
+        return
+      } catch { /* Continue into the camera if speech is unavailable. */ }
+    }
+    stopSpeaking()
+    continueToScan()
   }
   function playWelcome() {
     try { speakText(`Welcome to ${SPOKEN_BRAND_NAME}. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.`); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') }
-  }
-  function chooseAutoMode() { launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(true); setScreen('auto') }
-  function declineAutoMode() {
-    launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(false)
-    setMessage('Auto Mode is off. Choose Scan a page, Upload an image, or Paste text to begin.')
-    try { speakText('No problem. Auto Mode is off. You can scan a page, upload an image, or paste text to start reading.') } catch { /* Visible controls remain available. */ }
   }
   function back() { stopSpeaking(); closeCamera(); setScreen('home') }
 
@@ -176,11 +158,12 @@ export default function App() {
       {cameraOn &&<div className="camera-panel"><video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview"/><div className="camera-actions"><button className="button secondary" onClick={closeCamera}>Cancel</button><button className="button primary-button" onClick={() => void capture()}><Camera size={18}/> Capture page</button></div></div>}
       <div className="privacy-note"><span>●</span><p><strong>Your privacy matters.</strong> With Gemini cloud AI on and an internet connection, the page you scan is sent to Google to be read. Otherwise text recognition runs on your device. You can change this in Access settings. Camera access starts only when you choose to scan.</p></div>
     </section>}
-    {launchStage !== 'done' && screen === 'home' && <div className="launch-gate" role="dialog" aria-modal="true" aria-labelledby="launch-title" onClick={launchStage === 'tap' ? startLaunchConversation : undefined}>
-      {launchStage === 'tap' ? <div className="launch-gate-content" role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') startLaunchConversation() }}><span className="launch-pulse"><Volume2 size={34}/></span><h1 id="launch-title">Welcome to SabiSee</h1><p>Tap anywhere on the screen to activate.</p><small>Tap to hear instructions and speak with SabiSee</small></div> : <div className="launch-gate-content">
-        <span className="launch-pulse"><Volume2 size={34}/></span><h2 id="launch-title">Would you like to activate Auto Mode?</h2><p>Say “Yes” to open Auto Mode, or “No” to continue with normal reading.</p>
-        <div className="welcome-prompt-actions"><button className="button primary-button" autoFocus onClick={chooseAutoMode}><Eye size={18}/> Yes, activate Auto Mode</button><button className="button secondary" onClick={declineAutoMode}>No, continue reading</button><button className="button text-button" onClick={beginVoiceChoice}><Mic size={18}/> Try voice reply again</button></div>
-      </div>}
+    {launchStage === 'tap' && screen === 'home' && <div className="launch-gate" role="dialog" aria-modal="true" aria-labelledby="launch-title" onClick={startLaunchConversation}>
+      <div className="launch-gate-content" role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') startLaunchConversation() }}>
+        <span className="launch-pulse"><Volume2 size={34}/></span>
+        <h1 id="launch-title">SabiSee</h1>
+        <p>You are welcome. Click anywhere to continue.</p>
+      </div>
     </div>}
     {screen === 'auto' && <AutoMode autoStart={autoStart} onExit={() => { setAutoStart(false); setScreen('home') }}/>}
     {screen === 'reader' && <section className="workspace"><div className="section-heading"><div><div className="eyebrow">YOUR READING SPACE</div><h1>Listen and follow.</h1></div><button className="icon-button" onClick={() => void saveCurrent()} aria-label="Save reading"><Save/></button></div>
