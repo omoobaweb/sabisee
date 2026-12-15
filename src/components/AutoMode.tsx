@@ -129,7 +129,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setStatus('Camera is not supported in this browser. Use Scan a page or upload an image from the Reader.')
+      const message = 'Camera is not supported in this browser.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
       return
     }
     try {
@@ -149,7 +151,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         if (speechEnabledRef.current) speakText(result.reason)
       }
     } catch {
-      setStatus('Camera permission was denied or unavailable. Allow camera access in browser settings and try again.')
+      const message = 'Camera permission was denied or unavailable. Allow camera access and try again.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
     }
   }
 
