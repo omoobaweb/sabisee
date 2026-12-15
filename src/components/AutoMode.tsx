@@ -49,6 +49,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const speechEnabledRef = useRef(true)
   const readinessRef = useRef<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
   const audioContextRef = useRef<AudioContext | null>(null)
+  const lastCapturedFrameRef = useRef<HTMLCanvasElement | null>(null)
 
   // A short, distinct cue lets the user know the camera is ready or the previous report is finished.
   function playReadyBeep() {
@@ -213,6 +214,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
     // Freeze the exact frame first, then release the camera while Gemini works.
     snapshotContext.drawImage(video, 0, 0, snapshot.width, snapshot.height)
+    lastCapturedFrameRef.current = snapshot
     video.pause()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
@@ -231,8 +233,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
       narrationOwnsLock = speakSceneReport(description, () => {
-        setStatus('You can tap again to scan another thing.')
-        speakText('You can tap again to scan another thing.', 1, () => {
+        setStatus('You can ask a follow-up question about this image, or say Sabi to scan again.')
+        speakText('You can ask me a follow-up question about this image, or say Sabi to scan again.', 1, () => {
           void resumePreviewAfterScan().finally(() => {
             busyRef.current = false
             setBusy(false)
@@ -370,20 +372,21 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     if (/\b(stop camera|exit auto mode)\b/i.test(prompt)) { stopCamera(); setQuestion(''); return }
     if (/\b(read|read text|what is written|read this)\b/i.test(prompt)) { await readTextInView(); setQuestion(''); return }
     const video = videoRef.current
-    if (!activeRef.current || pausedRef.current || !video || video.readyState < 2) {
+    const image = lastCapturedFrameRef.current ?? video
+    if (!activeRef.current || pausedRef.current || !image || (!lastCapturedFrameRef.current && (!video || video.readyState < 2))) {
       setStatus('Start or resume the camera before asking Gemini about the view.')
       return
     }
     if (busyRef.current) { setStatus('I am still processing the previous request. Please wait a moment.'); return }
     busyRef.current = true
     setBusy(true)
-    setStatus('Sending your question with one current camera image to Gemini…')
+    setStatus('Sending your follow-up question and the captured image to Gemini…')
     try {
       const ready = await refreshReadiness()
       if (!ready.available) throw new Error(ready.reason)
       const answer = await cloudDescribeFrame(
-        video,
-        'Answer the user using only evidence visible in this camera image. When asked about a person, refer to visible, non-sensitive details such as their position, clothing, posture, and observable action; use the same neutral visual description consistently within this answer. Never identify someone, match a face to a name or reference image, claim to recognise a familiar person, or infer sensitive traits or emotions. State uncertainty plainly. Do not estimate exact distances, assess danger, or advise on route safety. If the requested detail is not visible, say so.',
+        image,
+        'Answer the user using only evidence visible in this captured image. Treat the previous scene description as conversational context where relevant. When asked about a person, refer to visible, non-sensitive details such as their position, clothing, posture, and observable action; use the same neutral visual description consistently within this answer. Never identify someone, match a face to a name or reference image, claim to recognise a familiar person, or infer sensitive traits or emotions. State uncertainty plainly. Do not estimate exact distances, assess danger, or advise on route safety. If the requested detail is not visible, say so.',
         prompt
       )
       if (!activeRef.current) return
@@ -409,7 +412,10 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
     if (listeningWantedRef.current) return
     listeningWantedRef.current = true
-    voiceConversationRef.current = manualConversation
+    // Voice follow-up questions are available by default; the optional control can turn them off.
+    voiceConversationRef.current = true
+    setVoiceConversation(true)
+    void manualConversation
     try {
       const recognition = new Recognition()
       recognition.lang = 'en-NG'
@@ -446,7 +452,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       recognitionRef.current = recognition
       recognition.start()
       setMicOn(true)
-      setStatus('Wake-word listening is on. Say “Sabi” to scan hands-free.')
+      setStatus('Listening is on. Ask a follow-up question after a description, or say “Sabi” to scan again.')
     } catch {
       listeningWantedRef.current = false
       setMicOn(false)
@@ -460,11 +466,11 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     setVoiceConversation(next)
     if (next && !listeningWantedRef.current) startVoiceCommands(true)
     setStatus(next
-      ? 'Voice conversation is on. Say “Sabi” to scan, or ask a question about the current view.'
-      : 'Wake-word listening remains on. Say “Sabi” to scan hands-free.')
+      ? 'Voice conversation is on. Ask about the captured image, or say “Sabi” to scan again.'
+      : 'Voice follow-up questions are off. Wake-word listening remains on; say “Sabi” to scan.')
     if (speechEnabledRef.current) speakText(next
-      ? 'Voice conversation is on. Say Sabi to scan, or ask a question about the current view.'
-      : 'Wake-word listening remains on. Say Sabi to scan hands-free.')
+      ? 'Voice conversation is on. Ask about the captured image, or say Sabi to scan again.'
+      : 'Voice follow-up questions are off. Say Sabi to scan hands-free.')
   }
 
   return <section className="workspace vision-workspace blind-first-workspace">
@@ -492,7 +498,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> Repeat or enable voice descriptions</button>
         <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
         <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{voiceConversation ? <Mic size={18}/> : <MicOff size={18}/>} {voiceConversation ? 'Voice conversation on' : 'Enable voice conversation'}</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{voiceConversation ? <Mic size={18}/> : <MicOff size={18}/>} {voiceConversation ? 'Voice follow-ups on' : 'Enable voice follow-ups'}</button>
         <button className="button primary-button" onClick={() => void captureAndDescribe()} disabled={!active || paused || busy}><Camera size={18}/> Capture and describe</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
         <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
@@ -508,7 +514,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         {visibleText ? <p>{visibleText}</p> : <small>No text recognised yet.</small>}
       </div>
       <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
-        <label htmlFor="vision-question">Ask about the current view</label>
+        <label htmlFor="vision-question">Ask about the captured image</label>
         <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask a question"/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask</button></div>
       </form>
       <CloudAssist getCurrentFrame={captureCurrentFrame} localContext={'Latest description: ' + lastSummary + '\nRecognised text: ' + visibleText + '\nLast scan: ' + lastChange}/>
