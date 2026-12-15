@@ -25,7 +25,7 @@ export default function CloudAssist({ getCurrentFrame, localContext }: Props) {
     const prompt = question.trim()
     if (!prompt || !(consent || globalConsent) || busy) return
     if (!navigator.onLine) {
-      setStatus('You are offline. Local reading and object recognition remain available.')
+      setStatus('You are offline. On-device text reading remains available through the OCR backup; visual scene understanding requires Gemini.')
       return
     }
     setBusy(true)
