@@ -15,6 +15,7 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const [cloudConsent, setCloudConsentState] = useState<CloudConsentValue>(() => getCloudConsent())
   const [launchStage, setLaunchStage] = useState<'tap' | 'done'>('tap')
+  const welcomeCompletedRef = useRef(false)
   const [autoStart, setAutoStart] = useState(false)
   const [text, setText] = useState('')
   const [title, setTitle] = useState('Untitled reading')
@@ -38,7 +39,9 @@ export default function App() {
 
   useEffect(() => {
     if (launchStage !== 'tap' || screen !== 'home') return
-    try { speakText("You are welcome. Click anywhere to continue.") } catch { /* The tap prompt remains visible. */ }
+    try {
+      speakText("You are welcome. Click anywhere to continue.", 1, () => { welcomeCompletedRef.current = true })
+    } catch { /* The first tap retries speech before continuing. */ }
   }, [launchStage, screen])
 
   useEffect(() => {
@@ -109,11 +112,24 @@ export default function App() {
   function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
   function startLaunchConversation() {
     if (launchStage !== 'tap') return
+    const continueToScan = () => {
+      setLaunchStage('done')
+      setAutoStart(true)
+      setScreen('auto')
+      setMessage('Opening the camera.')
+    }
+    if (!welcomeCompletedRef.current) {
+      stopSpeaking()
+      try {
+        speakText("You are welcome. Click anywhere to continue.", 1, () => {
+          welcomeCompletedRef.current = true
+          continueToScan()
+        })
+        return
+      } catch { /* Continue into the camera if speech is unavailable. */ }
+    }
     stopSpeaking()
-    setLaunchStage('done')
-    setAutoStart(true)
-    setScreen('auto')
-    setMessage('Opening the camera.')
+    continueToScan()
   }
   function playWelcome() {
     try { speakText(`Welcome to ${SPOKEN_BRAND_NAME}. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.`); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
