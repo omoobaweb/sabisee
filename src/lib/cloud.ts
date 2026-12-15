@@ -110,6 +110,35 @@ export type CloudReadiness = {
   reason: string
 }
 
+const READINESS_TIMEOUT_MS = 10_000
+const READINESS_RETRIES = 1
+
+function wait(ms: number) {
+  return new Promise<void>(resolve => window.setTimeout(resolve, ms))
+}
+
+async function requestReadiness(): Promise<Response> {
+  let lastError: unknown
+  for (let attempt = 0; attempt <= READINESS_RETRIES; attempt++) {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), READINESS_TIMEOUT_MS)
+    try {
+      return await fetch('/api/assist', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+        signal: controller.signal
+      })
+    } catch (error) {
+      lastError = error
+      if (attempt < READINESS_RETRIES) await wait(500)
+    } finally {
+      window.clearTimeout(timeout)
+    }
+  }
+  throw lastError
+}
+
 export async function checkCloudReadiness(): Promise<CloudReadiness> {
   if (typeof navigator === 'undefined' || !navigator.onLine) {
     return { available: false, reason: 'SabiSee is offline. Connect to the internet to use Gemini visual understanding. Text reading can still use the on-device OCR backup.' }
@@ -121,22 +150,28 @@ export async function checkCloudReadiness(): Promise<CloudReadiness> {
     const seconds = Math.max(1, Math.ceil((backoffUntil - Date.now()) / 1000))
     return { available: false, reason: `Gemini recently failed or reached a limit. Please wait about ${seconds} seconds before trying again.` }
   }
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 4000)
+
   try {
-    const response = await fetch('/api/assist', { method: 'GET', cache: 'no-store', signal: controller.signal })
+    const response = await requestReadiness()
     if (!response.ok) return { available: false, reason: response.status === 404
       ? 'The Gemini service endpoint is missing from this deployment. Redeploy the latest SabiSee API.'
-      : `The Gemini service health check failed (HTTP ${response.status}). Try again later.` }
-    const data = await response.json() as { geminiConfigured?: boolean; rateLimitConfigured?: boolean }
+      : `The SabiSee service health check failed (HTTP ${response.status}). Try again later.` }
+
+    let data: { geminiConfigured?: boolean; rateLimitConfigured?: boolean }
+    try {
+      data = await response.json() as { geminiConfigured?: boolean; rateLimitConfigured?: boolean }
+    } catch {
+      return { available: false, reason: 'The SabiSee service returned an invalid health-check response. Please try again.' }
+    }
     if (!data.geminiConfigured) return { available: false, reason: 'Gemini is not configured on this deployment. Add GEMINI_API_KEY to the deployment environment and redeploy.' }
     if (!data.rateLimitConfigured) return { available: false, reason: 'The cloud protection service is not configured. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, then redeploy.' }
-    return { available: true, reason: 'Gemini is ready for live visual understanding.' }
+
+    // This endpoint confirms configuration and API reachability only. The Gemini key,
+    // model access and quota are verified by the actual image-analysis request.
+    return { available: true, reason: 'SabiSee service is reachable and Gemini is configured. Gemini will be verified when you capture an image.' }
   } catch (error) {
     return { available: false, reason: error instanceof Error && error.name === 'AbortError'
-      ? 'The Gemini readiness check timed out. Check your connection and try again.'
-      : 'SabiSee could not reach the Gemini service. Check the deployment and internet connection.' }
-  } finally {
-    window.clearTimeout(timeout)
+      ? 'The SabiSee service did not respond after two 10-second attempts. Check your connection or try again shortly.'
+      : 'SabiSee could not reach its service after two attempts. Check your internet connection and try again.' }
   }
 }
