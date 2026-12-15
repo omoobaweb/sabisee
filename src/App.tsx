@@ -39,7 +39,7 @@ export default function App() {
 
   useEffect(() => {
     if (launchStage !== 'tap' || screen !== 'home') return
-    try { speakText("You're welcome. Click anywhere to continue.") } catch { /* The tap prompt remains visible. */ }
+    try { speakText("You are welcome. Click anywhere to continue.") } catch { /* The tap prompt remains visible. */ }
   }, [launchStage, screen])
 
   useEffect(() => {
@@ -183,7 +183,7 @@ export default function App() {
       <div className="launch-gate-content" role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') startLaunchConversation() }}>
         <span className="launch-pulse"><Volume2 size={34}/></span>
         <h1 id="launch-title">SabiSee</h1>
-        <p>You're welcome. Click anywhere to continue.</p>
+        <p>You are welcome. Click anywhere to continue.</p>
       </div>
     </div>}
     {screen === 'auto' && <AutoMode autoStart={autoStart} onExit={() => { setAutoStart(false); setScreen('home') }}/>}
