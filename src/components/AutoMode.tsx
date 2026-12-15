@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
 import { readImage } from '../lib/reader'
 import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
-import { speakText, stopSpeaking, isSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
+import { speakText, stopSpeaking, isSpeaking, playReadyBeep, SPOKEN_BRAND_NAME } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 import CloudConsent from './CloudConsent'
 
@@ -61,7 +61,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       speechEnabledRef.current = true
       setSpeechEnabled(true)
       window.speechSynthesis?.resume()
-      speakText(`Auto Mode is on. ${SPOKEN_BRAND_NAME} is opening the camera. When the camera appears, tap the middle of the screen to capture what you want me to see. I will send that picture to Gemini, then read its response aloud.`, 1, () => { void startCamera() })
+      speakText(`Auto Mode is on. ${SPOKEN_BRAND_NAME} is opening the camera. When the camera appears, tap the middle of the screen to capture what you want me to see. I will send that picture to Gemini, then read its response aloud.`, 1, () => { playReadyBeep(); void startCamera() })
     }
   }, [autoStart])
 
@@ -93,7 +93,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     video.srcObject = streamRef.current
     void video.play().then(() => {
       setStatus('Camera ready. Tap the middle of the screen to capture an image for Gemini.')
-      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to capture.')
+      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to capture.', 1, playReadyBeep)
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
 
@@ -230,7 +230,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setStatus('Visual understanding paused. The camera preview remains visible until you stop the session.')
     } else {
       setStatus('Visual understanding resumed. Tap the middle of the screen when you are ready to capture.')
-      if (speechEnabledRef.current) speakText('Visual understanding resumed. Tap the middle of the screen to capture.')
+      if (speechEnabledRef.current) speakText('Visual understanding resumed. Tap the middle of the screen to capture.', 1, playReadyBeep)
     }
   }
   function togglePause() { setPause(!pausedRef.current) }
