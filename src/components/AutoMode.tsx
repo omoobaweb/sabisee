@@ -422,8 +422,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           const transcript = result[0]?.transcript?.trim() ?? ''
           if (!transcript || isSpeaking()) continue
           // Accept common speech-recognition renderings of the spoken wake word "Sabi" (sa bee).
-          const normalized = transcript.toLowerCase().replace(/[^a-z\\s]/g, ' ').replace(/\\s+/g, ' ').trim()
-          const heardSabi = /(?:^|\\s)(?:sabi|sa bee|sah bee|sahbi)(?:$|\\s)/i.test(normalized)
+          const normalized = transcript.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
+          const heardSabi = /(?:^|\s)(?:sabi|sa bee|sah bee|sahbi)(?:$|\s)/i.test(normalized)
           if (heardSabi) {
             if (activeRef.current && !pausedRef.current && !busyRef.current) void captureAndDescribe()
             continue
