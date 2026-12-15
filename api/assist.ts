@@ -45,21 +45,53 @@ function getClientKey(req: ApiRequest) {
   return `ip:${(ip || 'unknown').replace(/[^a-zA-Z0-9:._-]/g, '').slice(0, 80) || 'unknown'}`
 }
 
+// Serverless instances do not share memory, so this is a best-effort emergency
+// limiter only. Upstash remains the shared limiter whenever it is reachable.
+const localRateBuckets = new Map<string, { count: number; resetAt: number }>()
+const RATE_WINDOW_MS = 60_000
+const MAX_LOCAL_RATE_BUCKETS = 5000
+
+function checkLocalRateLimit(key: string) {
+  const now = Date.now()
+  for (const [bucketKey, bucket] of localRateBuckets) {
+    if (bucket.resetAt <= now) localRateBuckets.delete(bucketKey)
+  }
+  let bucket = localRateBuckets.get(key)
+  if (!bucket || bucket.resetAt <= now) {
+    if (localRateBuckets.size >= MAX_LOCAL_RATE_BUCKETS) {
+      const oldestKey = localRateBuckets.keys().next().value
+      if (oldestKey) localRateBuckets.delete(oldestKey)
+    }
+    bucket = { count: 0, resetAt: now + RATE_WINDOW_MS }
+    localRateBuckets.set(key, bucket)
+  }
+  bucket.count += 1
+  return bucket.count <= RATE_LIMIT_PER_MINUTE
+}
+
 async function checkRateLimit(req: ApiRequest) {
+  const clientKey = getClientKey(req)
   const url = process.env.UPSTASH_REDIS_REST_URL
   const token = process.env.UPSTASH_REDIS_REST_TOKEN
-  if (!url || !token) throw new Error('RATE_LIMIT_NOT_CONFIGURED')
-  const key = `sabisee:cloud-assist:${getClientKey(req)}`
-  const script = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n"
-  const response = await fetch(`${url.replace(/\/$/, '')}/eval`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify([script, '1', key])
-  })
-  if (!response.ok) throw new Error('RATE_LIMIT_UNAVAILABLE')
-  const data = await response.json() as { result?: number }
-  if (typeof data.result !== 'number') throw new Error('RATE_LIMIT_UNAVAILABLE')
-  return data.result <= RATE_LIMIT_PER_MINUTE
+  if (url && token) {
+    try {
+      const key = `sabisee:cloud-assist:${clientKey}`
+      const script = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n"
+      const response = await fetch(`${url.replace(/\/$/, '')}/eval`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify([script, '1', key])
+      })
+      if (!response.ok) throw new Error('UPSTASH_REQUEST_FAILED')
+      const data = await response.json() as { result?: number }
+      if (typeof data.result !== 'number') throw new Error('UPSTASH_INVALID_RESPONSE')
+      return data.result <= RATE_LIMIT_PER_MINUTE
+    } catch {
+      // Keep visual assistance usable during a Redis outage; the local fallback is per instance.
+      return checkLocalRateLimit(clientKey)
+    }
+  }
+  return checkLocalRateLimit(clientKey)
 }
 
 function resolveModel() {
@@ -72,8 +104,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader('Vary', 'Origin')
   if (req.method === 'GET') {
     const geminiConfigured = !!process.env.GEMINI_API_KEY
-    const rateLimitConfigured = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN
-    return reply(res, 200, { ok: geminiConfigured && rateLimitConfigured, geminiConfigured, rateLimitConfigured })
+    const upstashConfigured = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN
+    // A bounded per-instance limiter is available when Upstash is absent or unreachable.
+    const rateLimitConfigured = true
+    return reply(res, 200, { ok: geminiConfigured, geminiConfigured, rateLimitConfigured, rateLimitMode: upstashConfigured ? 'upstash-with-local-fallback' : 'local-fallback' })
   }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'GET, POST')
