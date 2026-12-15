@@ -46,6 +46,35 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const autoStartAttemptedRef = useRef(false)
   const speechEnabledRef = useRef(true)
   const readinessRef = useRef<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
+  const audioContextRef = useRef<AudioContext | null>(null)
+
+  // A short, distinct cue lets the user know the camera is ready or the previous report is finished.
+  function playReadyBeep() {
+    try {
+      const AudioContextConstructor = window.AudioContext
+      if (!AudioContextConstructor) return
+      const context = audioContextRef.current ?? new AudioContextConstructor()
+      audioContextRef.current = context
+      const playTone = () => {
+        const oscillator = context.createOscillator()
+        const gain = context.createGain()
+        const startAt = context.currentTime
+        oscillator.type = 'sine'
+        oscillator.frequency.setValueAtTime(880, startAt)
+        gain.gain.setValueAtTime(0.0001, startAt)
+        gain.gain.exponentialRampToValueAtTime(0.16, startAt + 0.015)
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.14)
+        oscillator.connect(gain)
+        gain.connect(context.destination)
+        oscillator.start(startAt)
+        oscillator.stop(startAt + 0.15)
+      }
+      if (context.state === 'suspended') void context.resume().then(playTone).catch(() => undefined)
+      else playTone()
+    } catch {
+      // Audio feedback is best-effort; visual and spoken status remain available.
+    }
+  }
 
   async function refreshReadiness() {
     const result = await checkCloudReadiness()
@@ -85,6 +114,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     recognitionRef.current?.stop()
     streamRef.current?.getTracks().forEach(track => track.stop())
     stopSpeaking()
+    if (audioContextRef.current) void audioContextRef.current.close().catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -92,8 +122,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     const video = videoRef.current
     video.srcObject = streamRef.current
     void video.play().then(() => {
-      setStatus('Camera ready. Tap the middle of the screen to capture an image for Gemini.')
-      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to capture.')
+      setStatus('Camera ready. Listen for the beep, then tap the middle of the screen to capture an image for Gemini.')
+      playReadyBeep()
+      if (speechEnabledRef.current) speakText('Camera is ready. Listen for the beep, then tap the middle of the screen to capture.')
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
 
@@ -164,7 +195,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       narrationOwnsLock = speakSceneReport(description, () => {
         busyRef.current = false
         setBusy(false)
-        setStatus('Description finished. Tap the middle of the screen to capture another image.')
+        setStatus('Description finished. Listen for the beep, then tap the middle of the screen to capture another image.')
+        playReadyBeep()
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gemini could not analyse this image.'
