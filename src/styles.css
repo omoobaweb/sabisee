@@ -54,3 +54,5 @@ button,.action-card{touch-action:manipulation}
 .launch-gate .welcome-prompt-actions{justify-content:center;width:100%;margin-top:16px}
 .launch-gate .welcome-prompt-actions .button{min-height:54px;font-size:16px}
 .launch-gate-content:focus-visible{outline:4px solid #f4c84b;outline-offset:8px;border-radius:20px}
+
+.capture-center-button{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:2;min-width:190px;min-height:150px;padding:20px 24px;border:2px solid #b7f0d1;border-radius:22px;background:rgba(5,35,27,.88);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;cursor:pointer;box-shadow:0 8px 32px #0008;backdrop-filter:blur(8px)}.capture-center-button strong{font-size:17px}.capture-center-button span{font-size:12px;line-height:1.4;color:#d0f4e1}.capture-center-button:focus-visible{outline:4px solid #f4c84b;outline-offset:4px}.capture-center-button:disabled{opacity:.8;cursor:wait}.vision-preview video{display:block}
