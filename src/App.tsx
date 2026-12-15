@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Mic, Cloud } from 'lucide-react'
+import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Cloud } from 'lucide-react'
 import { readImage } from './lib/reader'
 import { getCloudConsent, setCloudConsent, isCloudAvailable, type CloudConsent as CloudConsentValue } from './lib/cloud'
 import CloudConsent from './components/CloudConsent'
@@ -14,8 +14,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const [cloudConsent, setCloudConsentState] = useState<CloudConsentValue>(() => getCloudConsent())
-  const [launchStage, setLaunchStage] = useState<'tap' | 'question' | 'done'>('tap')
-  const launchRecognitionRef = useRef<any>(null)
+  const [launchStage, setLaunchStage] = useState<'tap' | 'done'>('tap')
   const [autoStart, setAutoStart] = useState(false)
   const [text, setText] = useState('')
   const [title, setTitle] = useState('Untitled reading')
@@ -51,7 +50,6 @@ export default function App() {
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       streamRef.current?.getTracks().forEach(t => t.stop())
-      launchRecognitionRef.current?.stop?.()
       stopSpeaking()
     }
   }, [])
@@ -109,35 +107,6 @@ export default function App() {
   function play() { try { speakText(text, rate, () => setMessage('Finished reading.'), setMessage); setMessage('Reading aloud.') } catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') } }
   function changeCloudConsent(next: CloudConsentValue) { setCloudConsent(next); setCloudConsentState(next) }
   function generateInsight() { const result = createReadingInsight(text); setInsight(result); setMessage(result.summary ? 'Local reading insights are ready.' : result.note) }
-  function beginVoiceChoice() {
-    const SpeechRecognitionAPI = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!SpeechRecognitionAPI) {
-      setMessage('Voice replies are not supported in this browser. Please tap Yes or No.')
-      return
-    }
-    try {
-      const recognition = new SpeechRecognitionAPI()
-      launchRecognitionRef.current = recognition
-      recognition.lang = 'en-NG'
-      recognition.continuous = false
-      recognition.interimResults = false
-      recognition.onresult = (event: any) => {
-        const answer = String(event.results?.[0]?.[0]?.transcript || '').toLowerCase().trim()
-        if (/\b(yes|yeah|yep|sure|okay|ok|start|please)\b/.test(answer)) chooseAutoMode()
-        else if (/\b(no|nope|not now|later)\b/.test(answer)) declineAutoMode()
-        else {
-          setMessage('I did not catch that. Please say yes or no, or tap a choice.')
-          speakText('Sorry, I did not catch that. Please say yes or no.')
-        }
-      }
-      recognition.onerror = () => setMessage('I could not hear your reply. Please tap Yes or No.')
-      recognition.onend = () => { launchRecognitionRef.current = null }
-      recognition.start()
-      setMessage('Listening. Please say yes or no.')
-    } catch {
-      setMessage('Voice input could not start. Please tap Yes or No.')
-    }
-  }
   function startLaunchConversation() {
     if (launchStage !== 'tap') return
     stopSpeaking()
@@ -149,12 +118,6 @@ export default function App() {
   function playWelcome() {
     try { speakText(`Welcome to ${SPOKEN_BRAND_NAME}. I can read printed pages and text aloud, and I can describe your surroundings in Auto Mode. Would you like to try Auto Mode now? Choose Yes to start, or No to continue to the reading home screen.`); setMessage('Welcome message playing. Would you like to try Auto Mode?') }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Speech is unavailable.') }
-  }
-  function chooseAutoMode() { launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(true); setScreen('auto') }
-  function declineAutoMode() {
-    launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(false)
-    setMessage('Auto Mode is off. Choose Scan a page, Upload an image, or Paste text to begin.')
-    try { speakText('No problem. Auto Mode is off. You can scan a page, upload an image, or paste text to start reading.') } catch { /* Visible controls remain available. */ }
   }
   function back() { stopSpeaking(); closeCamera(); setScreen('home') }
 
