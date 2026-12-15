@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
 import { readImage } from '../lib/reader'
 import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
-import { speakText, stopSpeaking, isSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
+import { speakText, stopSpeaking, isSpeaking } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 import CloudConsent from './CloudConsent'
 
