@@ -480,7 +480,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           <Camera size={30}/><strong>{busy ? 'Reading…' : 'Tap the middle to scan'}</strong>
         </button>}
       </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
-      <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'READING' : 'READY' : 'CAMERA OFF'}</div>
+      <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'READING' : micOn ? 'LISTENING' : 'READY' : 'CAMERA OFF'}</div>
     </div>
     <div className="vision-status" role="status" aria-live="polite">
       <p>{status}</p>
