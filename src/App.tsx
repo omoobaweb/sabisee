@@ -42,9 +42,7 @@ export default function App() {
     const updateConnection = () => setIsOnline(navigator.onLine)
     window.addEventListener('online', updateConnection)
     window.addEventListener('offline', updateConnection)
-    // While online, quietly prepare the on-device reader so the offline backup is cached and ready.
     return () => {
-      window.clearTimeout(warmUp)
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       streamRef.current?.getTracks().forEach(t => t.stop())
