@@ -85,7 +85,7 @@ async function postAssist(body: Record<string, unknown>, timeoutMs: number): Pro
 /** Ask Gemini to transcribe the text in an image. Returns an empty string when Gemini finds no text. */
 export async function cloudReadImage(image: ImageSource): Promise<{ text: string; truncated: boolean }> {
   const canvas = await drawScaled(image, 1600)
-  const payload = await postAssist({ mode: 'read', imageDataUrl: toJpegDataUrl(canvas, 0.8) }, 20_000)
+  const payload = await postAssist({ mode: 'read', imageDataUrl: toJpegDataUrl(canvas, 0.8) }, 26_000)
   if (!payload.answer && !payload.noText) throw new CloudError('The AI service returned an empty answer.', 502)
   return { text: (payload.answer ?? '').trim(), truncated: !!payload.truncated }
 }
@@ -98,7 +98,7 @@ export async function cloudDescribeFrame(source: ImageSource, context?: string, 
     imageDataUrl: toJpegDataUrl(canvas, 0.7),
     ...(context ? { context: context.slice(0, 2000) } : {}),
     ...(question ? { question: question.slice(0, 1000) } : {})
-  }, 12_000)
+  }, 26_000)
   const answer = (payload.answer ?? '').trim()
   if (!answer) throw new CloudError('The AI service returned an empty answer.', 502)
   return answer
