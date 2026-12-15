@@ -44,9 +44,9 @@ GitHub Actions runs dependency installation, TypeScript checking and the product
 
 ## Online-first and offline fallback
 
-SabiSee automatically selects online mode when the browser reports an internet connection and switches to offline mode when the connection is lost. The connection indicator updates live. Local OCR, object recognition, speech playback and saved-library features remain available as supported by the browser and previously cached models/assets. Cloud AI (Gemini) is used first only after the user opts in once (Phase 10); until then, and whenever the user declines, nothing is uploaded. If a cloud request cannot connect, fails or times out, local reading and visual features take over automatically.
+SabiSee automatically selects online mode when the browser reports an internet connection and switches to offline mode when the connection is lost. The connection indicator updates live. On-device OCR for text reading, speech playback and saved-library features remain available as supported by the browser and cached OCR assets. Auto Mode visual understanding requires an internet connection, Gemini consent and a configured Gemini service. Cloud AI (Gemini) is used first only after the user opts in once (Phase 10); until then, and whenever the user declines, nothing is uploaded. If a Gemini visual request cannot connect, fails or times out, Auto Mode explains the problem; it does not substitute local object detection. Text reading can still fall back to Tesseract OCR.
 
-The app shell is precached by the PWA service worker. OCR worker/core/language files are cached after the browser successfully downloads them. The first OCR run therefore needs an internet connection; after the required assets have been cached, OCR can work offline. Browser storage eviction and device/browser differences may affect retention, so offline operation must be tested on target devices.
+The app shell is precached by the PWA service worker. OCR worker/core/language files are cached after the browser successfully downloads them. The first OCR run therefore needs an internet connection; after the required assets have been cached, text OCR can work offline. Browser storage eviction and device/browser differences may affect retention, so offline operation must be tested on target devices.
 
 ## Privacy and permissions
 
