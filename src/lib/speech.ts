@@ -3,6 +3,8 @@ export const SPOKEN_BRAND_NAME = 'Sa bee see'
 let playbackId = 0
 let playbackActive = false
 
+export function playReadyBeep() { if (typeof window === 'undefined') return; try { const C = window.AudioContext; if (!C) return; const c = new C(); const o = c.createOscillator(); const g = c.createGain(); const t = c.currentTime; o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.12,t+0.015); g.gain.exponentialRampToValueAtTime(0.0001,t+0.16); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+0.17); o.onended=()=>{void c.close()}; if(c.state==='suspended') void c.resume(); } catch {} }
+
 export function canSpeak() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
 }
