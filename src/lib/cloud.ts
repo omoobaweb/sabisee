@@ -103,3 +103,40 @@ export async function cloudDescribeFrame(source: ImageSource, context?: string, 
   if (!answer) throw new CloudError('The AI service returned an empty answer.', 502)
   return answer
 }
+
+
+export type CloudReadiness = {
+  available: boolean
+  reason: string
+}
+
+export async function checkCloudReadiness(): Promise<CloudReadiness> {
+  if (typeof navigator === 'undefined' || !navigator.onLine) {
+    return { available: false, reason: 'SabiSee is offline. Connect to the internet to use Gemini visual understanding. Text reading can still use the on-device OCR backup.' }
+  }
+  if (getCloudConsent() !== 'granted') {
+    return { available: false, reason: 'Gemini cloud AI is turned off. Open Access settings or the cloud consent panel and enable it before using camera descriptions.' }
+  }
+  if (Date.now() < backoffUntil) {
+    const seconds = Math.max(1, Math.ceil((backoffUntil - Date.now()) / 1000))
+    return { available: false, reason: `Gemini recently failed or reached a limit. Please wait about ${seconds} seconds before trying again.` }
+  }
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 4000)
+  try {
+    const response = await fetch('/api/assist', { method: 'GET', cache: 'no-store', signal: controller.signal })
+    if (!response.ok) return { available: false, reason: response.status === 404
+      ? 'The Gemini service endpoint is missing from this deployment. Redeploy the latest SabiSee API.'
+      : `The Gemini service health check failed (HTTP ${response.status}). Try again later.` }
+    const data = await response.json() as { geminiConfigured?: boolean; rateLimitConfigured?: boolean }
+    if (!data.geminiConfigured) return { available: false, reason: 'Gemini is not configured on this deployment. Add GEMINI_API_KEY to the deployment environment and redeploy.' }
+    if (!data.rateLimitConfigured) return { available: false, reason: 'The cloud protection service is not configured. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, then redeploy.' }
+    return { available: true, reason: 'Gemini is ready for live visual understanding.' }
+  } catch (error) {
+    return { available: false, reason: error instanceof Error && error.name === 'AbortError'
+      ? 'The Gemini readiness check timed out. Check your connection and try again.'
+      : 'SabiSee could not reach the Gemini service. Check the deployment and internet connection.' }
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
