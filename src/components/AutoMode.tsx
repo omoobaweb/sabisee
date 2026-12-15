@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Eye, Mic, MicOff, Pause, Play, RefreshCw, Volume2, X, ScanText } from 'lucide-react'
-import { detectObjects, type DetectedObject } from '../lib/vision'
 import { readImage } from '../lib/reader'
-import { cloudDescribeFrame, isCloudAvailable } from '../lib/cloud'
-import { estimateCentralColour } from '../lib/scene'
+import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
 import { speakText, stopSpeaking, isSpeaking, SPOKEN_BRAND_NAME } from '../lib/speech'
 import CloudAssist from './CloudAssist'
 import CloudConsent from './CloudConsent'
@@ -22,19 +20,36 @@ type RecognitionWindow = Window & {
   webkitSpeechRecognition?: new () => RecognitionLike
 }
 
-function positionOf(item: DetectedObject, width: number, height: number) {
-  const x = item.bbox[0] + item.bbox[2] / 2
-  const y = item.bbox[1] + item.bbox[3] / 2
-  const horizontal = x < width / 3 ? 'left' : x > width * 2 / 3 ? 'right' : 'centre'
-  const vertical = y < height / 3 ? 'upper' : y > height * 2 / 3 ? 'lower' : 'middle'
-  return vertical === 'middle' ? horizontal : `${vertical} ${horizontal}`
+const FRAME_CHECK_INTERVAL_MS = 3000
+const MIN_GEMINI_NARRATION_GAP_MS = 12_000
+const FRAME_CHANGE_THRESHOLD = 17
+
+function sampleFrame(video: HTMLVideoElement): number[] | null {
+  if (!video.videoWidth || !video.videoHeight) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = 16
+  canvas.height = 16
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return null
+  try {
+    context.drawImage(video, 0, 0, 16, 16)
+    const pixels = context.getImageData(0, 0, 16, 16).data
+    const sample: number[] = []
+    for (let i = 0; i < pixels.length; i += 16) {
+      sample.push(Math.round((pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114) / 3))
+    }
+    return sample
+  } catch {
+    return null
+  }
 }
-function describe(items: DetectedObject[], width: number, height: number) {
-  if (!items.length) return 'I cannot confidently identify familiar objects in the current view.'
-  return `I can identify ${items.slice(0, 6).map(item => `${item.class} around the ${positionOf(item, width, height)}`).join(', ')}.`
+
+function frameChanged(previous: number[] | null, current: number[] | null) {
+  if (!current) return false
+  if (!previous || previous.length !== current.length) return true
+  const difference = current.reduce((sum, value, index) => sum + Math.abs(value - previous[index]), 0) / current.length
+  return difference >= FRAME_CHANGE_THRESHOLD
 }
-// Gemini is called at most this often for automatic scene narration, to respect free-tier limits and battery.
-const CLOUD_NARRATION_GAP_MS = 10_000
 
 export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
@@ -42,51 +57,66 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [micOn, setMicOn] = useState(false)
   const [speechEnabled, setSpeechEnabled] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('Start the camera to begin live visual assistance.')
-  const [objects, setObjects] = useState<DetectedObject[]>([])
+  const [status, setStatus] = useState('Start the camera to begin Gemini visual assistance.')
+  const [readiness, setReadiness] = useState<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
   const [lastSummary, setLastSummary] = useState('')
   const [lastChange, setLastChange] = useState('No scene changes have been recorded yet.')
   const [visibleText, setVisibleText] = useState('')
   const [question, setQuestion] = useState('')
   const [lastObservedAt, setLastObservedAt] = useState('')
-  const [lastColour, setLastColour] = useState('Not measured yet.')
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const timerRef = useRef<number | null>(null)
   const recognitionRestartRef = useRef<number | null>(null)
+  const readinessTimerRef = useRef<number | null>(null)
   const listeningWantedRef = useRef(false)
   const recognitionRef = useRef<RecognitionLike | null>(null)
-  const lastSpokenRef = useRef('')
-  const lastDetectionRef = useRef('')
-  const hasObservedRef = useRef(false)
+  const lastFingerprintRef = useRef<number[] | null>(null)
   const lastCloudAtRef = useRef(0)
+  const lastReadinessAtRef = useRef(0)
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
   const autoStartAttemptedRef = useRef(false)
   const speechEnabledRef = useRef(true)
+  const readinessRef = useRef<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
+
+  async function refreshReadiness() {
+    const result = await checkCloudReadiness()
+    readinessRef.current = result
+    lastReadinessAtRef.current = Date.now()
+    setReadiness(result)
+    return result
+  }
 
   useEffect(() => {
     if (autoStart && !autoStartAttemptedRef.current) {
       autoStartAttemptedRef.current = true
-      // Auto Mode is entered only after the user has accepted the launch prompt.
-      // Enable narration immediately; the first camera observation will be spoken.
       speechEnabledRef.current = true
       setSpeechEnabled(true)
       window.speechSynthesis?.resume()
-      speakText(`Auto Mode activated. ${SPOKEN_BRAND_NAME} is opening the camera and will describe what it captures.`, 1, () => { void startCamera() })
+      speakText(`Auto Mode activated. ${SPOKEN_BRAND_NAME} is opening the camera and will describe what Gemini can see.`, 1, () => { void startCamera() })
     }
   }, [autoStart])
 
   useEffect(() => {
     const handleVisibility = () => { if (document.hidden && activeRef.current) stopCamera() }
+    const handleConnection = () => { void refreshReadiness() }
     document.addEventListener('visibilitychange', handleVisibility)
-    return () => document.removeEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('online', handleConnection)
+    window.addEventListener('offline', handleConnection)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('online', handleConnection)
+      window.removeEventListener('offline', handleConnection)
+    }
   }, [])
+
   useEffect(() => () => {
     activeRef.current = false
     if (timerRef.current !== null) window.clearInterval(timerRef.current)
+    if (readinessTimerRef.current !== null) window.clearInterval(readinessTimerRef.current)
     listeningWantedRef.current = false
     if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
     recognitionRef.current?.stop()
@@ -94,14 +124,13 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     stopSpeaking()
   }, [])
 
-  // Attach after React mounts the video element. The preview is conditional on active.
   useEffect(() => {
     if (!active || !videoRef.current || !streamRef.current) return
     const video = videoRef.current
     video.srcObject = streamRef.current
     void video.play().then(() => {
-      setStatus('Camera ready. SabiSee is analysing the scene and listening for your voice.')
-      void observe()
+      setStatus('Camera ready. Checking Gemini before describing the live view.')
+      void observe(true)
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
 
@@ -118,92 +147,55 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       streamRef.current = stream
       activeRef.current = true
       pausedRef.current = false
+      lastFingerprintRef.current = null
       setPaused(false)
       setActive(true)
-      setStatus('Camera permission granted. Preparing visual understanding and voice conversation…')
+      setStatus('Camera permission granted. Checking Gemini availability…')
+      const result = await refreshReadiness()
+      if (!result.available) setStatus(result.reason)
       startVoiceCommands()
     } catch {
       setStatus('Camera permission was denied or unavailable. Allow camera access in browser settings and try again.')
     }
   }
 
-  // Asks Gemini for a richer description of the current frame. Returns null (so the local summary is used)
-  // when cloud AI is off, offline, rate-limited by our own gap, or the request fails.
-  async function cloudNarration(video: HTMLVideoElement, localSummary: string, force = false) {
-    if (!isCloudAvailable() || (!force && Date.now() - lastCloudAtRef.current < CLOUD_NARRATION_GAP_MS)) return null
-    lastCloudAtRef.current = Date.now()
-    setStatus('Asking Gemini for a fuller description…')
-    try { return await cloudDescribeFrame(video, `Local object detector: ${localSummary}`) } catch { return null }
-  }
-
   async function observe(force = false) {
     const video = videoRef.current
-    if (force && busyRef.current) { setStatus('Still analysing the scene. Please wait a moment.'); return }
+    if (force && busyRef.current) { setStatus('Still waiting for the current Gemini request. Please wait.'); return }
     if (!activeRef.current || pausedRef.current || busyRef.current || (!force && isSpeaking()) || !video || video.readyState < 2) return
     busyRef.current = true
     setBusy(true)
     try {
-      const found = await detectObjects(video, setStatus)
+      let currentReadiness = readinessRef.current
+      if (!isCloudAvailable() || Date.now() - lastReadinessAtRef.current > 30_000) {
+        currentReadiness = await refreshReadiness()
+      }
       if (!activeRef.current) return
-      setObjects(found)
-      const colour = estimateCentralColour(video)
-      const colourSummary = colour ? `The central part of the view appears mostly ${colour}.` : 'I could not estimate the central-view colour.'
-      setLastColour(colour ?? 'Not available in this frame.')
-      const summary = `${describe(found, video.videoWidth || 1, video.videoHeight || 1)} ${colourSummary}`
-      setLastSummary(summary)
-      setLastObservedAt(new Date().toLocaleTimeString())
-      // Compare object types and counts, not bounding-box positions: tiny camera/model jitters must not trigger repeated narration.
-      const signature = found.map(item => item.class).sort().join('|')
-      if (force) {
-        // The user explicitly asked for a description, so always speak one.
-        const rich = await cloudNarration(video, summary, true)
-        if (!activeRef.current) return
-        const spoken = rich ?? summary
-        setLastSummary(spoken)
-        setStatus(spoken)
-        hasObservedRef.current = true
-        lastDetectionRef.current = signature
-        lastSpokenRef.current = signature
-        speakSceneReport(spoken)
+      if (!currentReadiness.available) {
+        setStatus(currentReadiness.reason)
         return
       }
-      if (!hasObservedRef.current || signature !== lastDetectionRef.current) {
-        const isFirstObservation = !hasObservedRef.current
-        hasObservedRef.current = true
-        if (!isFirstObservation) {
-          const previous = lastDetectionRef.current.split('|').filter(Boolean)
-          const current = signature.split('|').filter(Boolean)
-          const added = current.filter(label => !previous.includes(label))
-          const removed = previous.filter(label => !current.includes(label))
-          const parts: string[] = []
-          if (added.length) parts.push(`newly detected ${added.join(', ')}`)
-          if (removed.length) parts.push(`no longer detected ${removed.join(', ')}`)
-          const change = parts.length ? `Scene update: ${parts.join('; ')}.` : 'The recognised object mix has changed.'
-          setLastChange(change)
-          setStatus(change)
-          if (signature !== lastSpokenRef.current) {
-            lastSpokenRef.current = signature
-            const rich = await cloudNarration(video, summary)
-            if (!activeRef.current) return
-            if (rich) { setLastSummary(rich); setStatus(rich) }
-            speakSceneReport(rich ?? `Object captured. ${change} ${summary}`)
-          }
-        } else {
-          // Speak the first observation even when no supported object is recognised.
-          // This confirms that live analysis is running for screen-reader users.
-          setStatus(summary)
-          lastSpokenRef.current = signature
-          const rich = await cloudNarration(video, summary)
-          if (!activeRef.current) return
-          if (rich) { setLastSummary(rich); setStatus(rich) }
-          speakSceneReport(rich ?? `Object captured. Here is what I can see. ${summary}`)
-        }
-        lastDetectionRef.current = signature
-      } else {
-        setStatus(summary)
-      }
+      const fingerprint = sampleFrame(video)
+      const changed = frameChanged(lastFingerprintRef.current, fingerprint)
+      if (!force && !changed) return
+      if (!force && Date.now() - lastCloudAtRef.current < MIN_GEMINI_NARRATION_GAP_MS) return
+      lastFingerprintRef.current = fingerprint
+      lastCloudAtRef.current = Date.now()
+      setStatus(force ? 'Asking Gemini to describe the current camera image…' : 'A meaningful frame change was noticed. Asking Gemini to describe it…')
+      const description = await cloudDescribeFrame(
+        video,
+        'Describe the visible scene for a blind or low-vision user. Ground every statement in this image. Lead with the overall setting and the most important visible objects, then describe their approximate positions and relationships. Read clearly legible text. Distinguish observation from uncertainty. Do not infer identity, sensitive traits, exact distance, danger, or whether a route is safe. Use concise natural spoken language.'
+      )
+      if (!activeRef.current) return
+      setLastSummary(description)
+      setLastObservedAt(new Date().toLocaleTimeString())
+      setLastChange(force ? 'A fresh scene description was requested.' : 'The camera view changed enough to request a new Gemini description.')
+      setStatus(description)
+      speakSceneReport(description)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Visual recognition is unavailable on this device.')
+      const message = error instanceof Error ? error.message : 'Gemini could not describe this camera image.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -216,20 +208,26 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       timerRef.current = null
       return
     }
-    timerRef.current = window.setInterval(() => void observe(), 4000)
+    timerRef.current = window.setInterval(() => void observe(), FRAME_CHECK_INTERVAL_MS)
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current)
       timerRef.current = null
     }
   }, [active, paused])
 
+  useEffect(() => {
+    if (!active) return
+    readinessTimerRef.current = window.setInterval(() => { void refreshReadiness() }, 30_000)
+    return () => {
+      if (readinessTimerRef.current !== null) window.clearInterval(readinessTimerRef.current)
+      readinessTimerRef.current = null
+    }
+  }, [active])
+
   function speakSceneReport(message: string) {
     if (!speechEnabledRef.current) return
-    try {
-      speakText(message, 1, undefined, setStatus)
-    } catch {
-      setStatus('I detected a scene, but spoken playback is unavailable. Check your browser audio settings.')
-    }
+    try { speakText(message, 1, undefined, setStatus) }
+    catch { setStatus('Gemini described the scene, but spoken playback is unavailable. Check your browser audio settings.') }
   }
 
   function enableSpokenDescriptions() {
@@ -237,8 +235,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       window.speechSynthesis?.resume()
       speechEnabledRef.current = true
       setSpeechEnabled(true)
-      const message = lastSummary || 'Spoken descriptions are on. I will describe the camera view as it changes.'
-      speakText(message)
+      speakText(lastSummary || 'Spoken descriptions are on. I will describe meaningful camera changes with Gemini.')
       setStatus('Spoken descriptions are on.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Speech playback is unavailable in this browser.')
@@ -250,6 +247,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     pausedRef.current = false
     if (timerRef.current !== null) window.clearInterval(timerRef.current)
     timerRef.current = null
+    if (readinessTimerRef.current !== null) window.clearInterval(readinessTimerRef.current)
+    readinessTimerRef.current = null
     listeningWantedRef.current = false
     if (recognitionRestartRef.current !== null) window.clearTimeout(recognitionRestartRef.current)
     recognitionRestartRef.current = null
@@ -263,15 +262,17 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     stopSpeaking()
     setStatus('Camera stopped. Your camera session has ended.')
   }
+
   function setPause(next: boolean) {
     pausedRef.current = next
     setPaused(next)
     if (next) {
       stopSpeaking()
-      setStatus('Visual analysis paused. Camera preview remains visible until you stop the session.')
+      setStatus('Visual understanding paused. The camera preview remains visible until you stop the session.')
     } else {
-      setStatus('Visual analysis resumed.')
-      void observe()
+      setStatus('Visual understanding resumed. Checking the current frame with Gemini.')
+      lastFingerprintRef.current = null
+      void observe(true)
     }
   }
   function togglePause() { setPause(!pausedRef.current) }
@@ -298,72 +299,66 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
     busyRef.current = true
     setBusy(true)
-    setStatus(isCloudAvailable() ? 'Reading visible text with Gemini. Keep the camera steady…' : 'Reading visible text on this device. Keep the camera steady…')
+    setStatus(isCloudAvailable() ? 'Reading visible text with Gemini. Keep the camera steady…' : 'Gemini is unavailable. Reading visible text with the on-device OCR backup…')
     try {
-      const { text, source } = await readImage(video, setStatus)
+      const result = await readImage(video, setStatus)
       if (!activeRef.current) return
-      if (!text) {
+      if (!result.text) {
         const message = 'I could not read clear text. Move closer, improve the lighting, and hold the camera steady.'
         setStatus(message)
         speakText(message)
         return
       }
-      setVisibleText(text)
-      setStatus(source === 'gemini' ? 'Text read with Gemini. Review it below or listen to it.' : 'Text recognised on this device. Review it below or listen to it.')
-      speakText(text, 1, undefined, setStatus)
+      setVisibleText(result.text)
+      setStatus(result.source === 'gemini' ? 'Text read with Gemini. Review it below or listen to it.' : 'Text recognised with the on-device OCR backup. Review it below or listen to it.')
+      speakText(result.text, 1, undefined, setStatus)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Text recognition failed. Try another view.')
+      const message = error instanceof Error ? error.message : 'Text recognition failed. Try another view.'
+      setStatus(message)
+      speakText(message)
     } finally {
       busyRef.current = false
       setBusy(false)
     }
   }
 
-  function answerQuestion(value = question) {
-    const q = value.trim().toLowerCase()
-    if (!q) return
-    if (q.includes('currency') || q.includes('money') || q.includes('naira') || q.includes('banknote') || q.includes('bank note')) {
-      const answer = visibleText
-        ? `The local text reader found: ${visibleText}. I cannot verify that this is genuine currency, reliably identify a denomination, or check whether a note is counterfeit.`
-        : 'I cannot reliably identify currency notes. You can choose Read text in view to hear visible printed words or numbers, but verify any denomination independently.'
+  async function answerQuestion(value = question) {
+    const prompt = value.trim()
+    if (!prompt) return
+    if (/\b(pause|stop describing|be quiet)\b/i.test(prompt)) { setPause(true); setQuestion(''); return }
+    if (/\b(resume|continue describing)\b/i.test(prompt)) { setPause(false); setQuestion(''); return }
+    if (/\b(stop camera|exit auto mode)\b/i.test(prompt)) { stopCamera(); setQuestion(''); return }
+    if (/\b(read|read text|what is written|read this)\b/i.test(prompt)) { await readTextInView(); setQuestion(''); return }
+    const video = videoRef.current
+    if (!activeRef.current || pausedRef.current || !video || video.readyState < 2) {
+      setStatus('Start or resume the camera before asking Gemini about the view.')
+      return
+    }
+    if (busyRef.current) { setStatus('I am still processing the previous request. Please wait a moment.'); return }
+    busyRef.current = true
+    setBusy(true)
+    setStatus('Sending your question with one current camera image to Gemini…')
+    try {
+      const ready = await refreshReadiness()
+      if (!ready.available) throw new Error(ready.reason)
+      const answer = await cloudDescribeFrame(
+        video,
+        'Answer the user using only evidence visible in this camera image. State uncertainty plainly. Do not infer identity or sensitive traits, exact distances, danger, or route safety. If the requested detail is not visible, say so.',
+        prompt
+      )
+      if (!activeRef.current) return
+      setLastSummary(answer)
       setStatus(answer)
-      speakText(answer)
       setQuestion('')
-      return
+      if (speechEnabledRef.current) speakText(answer, 1, undefined, setStatus)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gemini could not answer this question.'
+      setStatus(message)
+      if (speechEnabledRef.current) speakText(message)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
     }
-    if (q.includes('read') || q.includes('text') || q.includes('say') || q.includes('written')) {
-      void readTextInView()
-      setQuestion('')
-      return
-    }
-    let answer = lastSummary || 'I have not identified anything in the current view yet.'
-    if (/\b(hello|hi|hey|good morning|good afternoon|good evening)\b/.test(q)) {
-      answer = 'Hello. I am here and listening. You can ask me to describe the view, count recognised objects, estimate the central colour, or read visible text.'
-    } else if (/\b(thank you|thanks)\b/.test(q)) {
-      answer = 'You are welcome. I am still here and listening.'
-    } else if (q.includes('change') || q.includes('different') || q.includes('new')) {
-      answer = lastChange
-    } else if (q.includes('colour') || q.includes('color')) {
-      answer = `The central part of the view appears mostly ${lastColour.toLowerCase()}. This is a rough scene-colour estimate, not the colour of a specific object.`
-    } else if (q.includes('how many') || q.includes('count')) {
-      const counts = objects.reduce<Record<string, number>>((acc, item) => {
-        acc[item.class] = (acc[item.class] ?? 0) + 1
-        return acc
-      }, {})
-      answer = Object.keys(counts).length
-        ? Object.entries(counts).map(([name, count]) => `${count} ${name}${count > 1 ? 's' : ''}`).join(', ')
-        : 'I cannot count any recognised objects right now.'
-    } else if (q.includes('where') || q.includes('position') || q.includes('left') || q.includes('right')) {
-      const width = videoRef.current?.videoWidth ?? 1
-      answer = objects.length ? objects.slice(0, 6).map(item => `${item.class} around the ${positionOf(item, width, videoRef.current?.videoHeight ?? 1)}`).join('; ') : 'I cannot locate recognised objects right now.'
-    } else if (q.includes('safe') || q.includes('walk') || q.includes('cross') || q.includes('obstacle') || q.includes('danger')) {
-      answer = 'I cannot reliably identify hazards or decide whether a route is safe. Please use your usual mobility aid and trusted navigation support.'
-    } else if (q.includes('describe') || q.includes('see') || q.includes('view')) {
-      answer = lastSummary || answer
-    }
-    setStatus(answer)
-    speakText(answer)
-    setQuestion('')
   }
 
   function startVoiceCommands() {
@@ -384,18 +379,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           const result = event.results[index]
           if (!result.isFinal) continue
           const transcript = result[0]?.transcript?.trim() ?? ''
-          if (!transcript) continue
-          // Ignore anything heard while SabiSee itself is speaking, so the mic does not react to the app's own voice.
-          if (isSpeaking()) continue
-          const command = transcript.toLowerCase()
-          if (command.includes('pause')) setPause(true)
-          else if (command.includes('resume') || command.includes('continue')) setPause(false)
-          else if (command.includes('stop camera') || command.includes('exit auto mode')) stopCamera()
-          else answerQuestion(transcript)
+          if (!transcript || isSpeaking()) continue
+          void answerQuestion(transcript)
         }
       }
       recognition.onerror = event => {
-        setStatus(`Voice input issue: ${event.error}. I will keep visual assistance running; use the voice button to retry if needed.`)
+        setStatus(`Voice input issue: ${event.error}. Gemini visual assistance will keep running; use the voice button to retry if needed.`)
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') listeningWantedRef.current = false
       }
       recognition.onend = () => {
@@ -404,14 +393,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
           recognitionRestartRef.current = window.setTimeout(() => {
             try { recognition.start() } catch { setMicOn(false) }
           }, 600)
-        } else {
-          setMicOn(false)
-        }
+        } else setMicOn(false)
       }
       recognitionRef.current = recognition
       recognition.start()
       setMicOn(true)
-      setStatus('I am listening. Speak naturally; you can ask about the camera view or say pause, resume, or stop camera.')
+      setStatus('I am listening. Ask about what Gemini can see, or say pause, resume, read text, or stop camera.')
     } catch {
       listeningWantedRef.current = false
       setMicOn(false)
@@ -427,9 +414,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       recognitionRef.current?.stop()
       setMicOn(false)
       setStatus('Voice listening paused. Tap the voice button to talk again.')
-    } else {
-      startVoiceCommands()
-    }
+    } else startVoiceCommands()
   }
 
   return <section className="workspace vision-workspace">
@@ -437,11 +422,11 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       <div><div className="eyebrow"><Eye size={14}/> SABISEE LIVE UNDERSTANDING</div><h1>Auto Mode.</h1></div>
       <button className="icon-button" onClick={onExit} aria-label="Exit Auto Mode"><X/></button>
     </div>
-    <p className="lead">Explore a live view with local object recognition, approximate object positions and colour cues, read visible text, and hear updates when recognised objects change. Keep your device in the foreground.</p>
+    <p className="lead">Gemini describes the live camera view and answers questions grounded in a still image. Text reading keeps an on-device OCR backup when Gemini is unavailable.</p>
     <CloudConsent/>
     <div className="vision-layout">
       <div className="vision-preview">
-        {active ? <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for visual assistance"/> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
+        {active ? <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera preview for Gemini visual assistance"/> : <div className="vision-placeholder"><Camera size={38}/><strong>Camera is off</strong><span>Start only when you are ready.</span></div>}
         <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? paused ? 'PAUSED' : 'CAMERA ACTIVE' : 'CAMERA OFF'}</div>
       </div>
       <div className="vision-controls">
@@ -453,34 +438,30 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
         <button className="button secondary" onClick={() => void observe(true)} disabled={!active || paused || busy}><RefreshCw size={18}/> Describe scene now</button>
         <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
-        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No scene description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
+        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No Gemini description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
       </div>
     </div>
     <div className="vision-status" role="status" aria-live="polite">
-      <strong>What SabiSee sees</strong><p>{status}</p>
-      {busy && <small>Analysing locally…</small>}
-      {lastObservedAt && <small>Last object observation: {lastObservedAt}</small>}
+      <strong>Gemini availability</strong><p>{readiness.reason}</p>
+      {busy && <small>Processing one image or text request…</small>}
+      {lastObservedAt && <small>Last Gemini description: {lastObservedAt}</small>}
     </div>
-    <div className="detected-list">
-      <strong>Recognised objects</strong>
-      {objects.length ? objects.map((item, index) => <span key={`${item.class}-${index}`}>{item.class} · {Math.round(item.score * 100)}%</span>) : <small>No objects recognised yet.</small>}
-    </div>
-    <div className="vision-status"><strong>Scene changes</strong><p>{lastChange}</p></div>
-    <div className="vision-status"><strong>Colour cue</strong><p>Central view estimate: {lastColour}</p><small>This is a rough average of the central image area; it does not identify the colour of a particular object.</small></div>
+    <div className="vision-status"><strong>What Gemini sees</strong><p>{lastSummary || 'No scene description yet. Start the camera when you are ready.'}</p></div>
+    <div className="vision-status"><strong>Scene updates</strong><p>{lastChange}</p></div>
     <div className="vision-text-panel">
       <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
-      {visibleText ? <p>{visibleText}</p> : <small>Choose “Read text in view” to recognise nearby printed or displayed English text.</small>}
+      {visibleText ? <p>{visibleText}</p> : <small>Choose “Read text in view” to recognise printed or displayed text.</small>}
     </div>
-    <form className="vision-question" onSubmit={event => { event.preventDefault(); answerQuestion() }}>
-      <label htmlFor="vision-question">Ask about the current view</label>
-      <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What can you see? What changed? Read the text."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim()}>Ask</button></div>
-      <small>Questions use local object labels, rough positions, a central-view colour estimate and text recognised from a frame. Currency, people and specific object attributes are not independently verified.</small>
+    <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
+      <label htmlFor="vision-question">Ask Gemini about the current view</label>
+      <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="What is in front of me? Read the sign. Describe the room."/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask Gemini</button></div>
+      <small>Your question is sent with one still camera image. Gemini can be wrong; it does not provide hazard detection, navigation, distance measurement or road-crossing advice.</small>
     </form>
     <CloudAssist
       getCurrentFrame={captureCurrentFrame}
-      localContext={[`Local scene summary: ${lastSummary}`, `Recognised text: ${visibleText}`, `Scene update: ${lastChange}`, `Recognised objects: ${objects.map(item => item.class).join(', ')}`, `Estimated central-view colour: ${lastColour}`].join('\n')}
+      localContext={`Latest Gemini scene description: ${lastSummary}\nRecognised text: ${visibleText}\nLast scene update: ${lastChange}`}
     />
-    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Object detection runs on this device using ONNX Runtime Web, with a TensorFlow model as fallback. If you have turned on Gemini cloud AI and you are online, a still frame is sent to Google when you ask for a description or text, and at most about every ten seconds when the scene changes. Video is never streamed. Offline, or with cloud AI off, everything stays on this device. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
+    <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Auto Mode does not run an on-device object detector. With Gemini enabled and online, SabiSee sends selected still camera images for scene descriptions and image-grounded questions; it does not stream video. Text reading can fall back to on-device Tesseract OCR. Do not rely on SabiSee to detect hazards, cross roads or navigate independently.</p></div>
     <canvas ref={canvasRef} hidden/>
   </section>
 }
