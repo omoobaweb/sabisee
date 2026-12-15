@@ -127,6 +127,34 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }).catch(() => setStatus('The camera opened, but the preview could not start. Try restarting the camera.'))
   }, [active])
 
+  async function resumePreviewAfterScan() {
+    if (!activeRef.current || pausedRef.current) return
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      })
+      if (!activeRef.current || pausedRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      streamRef.current = stream
+      const video = videoRef.current
+      if (video) {
+        video.srcObject = stream
+        await video.play()
+      }
+      setStatus('Camera is ready. Tap the middle of the screen to scan again.')
+      playReadyBeep()
+      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to scan again.')
+    } catch {
+      setStatus('The scan is complete, but the camera could not restart. Tap Start camera to continue.')
+      if (speechEnabledRef.current) speakText('The scan is complete, but the camera could not restart. Tap Start camera to continue.')
+      setActive(false)
+      activeRef.current = false
+    }
+  }
+
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
       const message = 'Camera is not supported in this browser.'
@@ -180,8 +208,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       setStatus('Could not capture an image on this device. Please try again.')
       return
     }
+    // Freeze the exact frame first, then release the camera while Gemini works.
     snapshotContext.drawImage(video, 0, 0, snapshot.width, snapshot.height)
-    setStatus('Image captured. Sending it to Gemini for analysis…')
+    video.pause()
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
+    setStatus('Image captured. Camera paused. Sending the still image to Gemini…')
     let narrationOwnsLock = false
     try {
       const ready = await refreshReadiness()
@@ -198,9 +230,10 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       narrationOwnsLock = speakSceneReport(description, () => {
         setStatus('You can tap again to scan another thing.')
         speakText('You can tap again to scan another thing.', 1, () => {
-          busyRef.current = false
-          setBusy(false)
-          playReadyBeep()
+          void resumePreviewAfterScan().finally(() => {
+            busyRef.current = false
+            setBusy(false)
+          })
         })
       })
     } catch (error) {
@@ -209,8 +242,15 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       if (speechEnabledRef.current) speakText(message)
     } finally {
       if (!narrationOwnsLock) {
-        busyRef.current = false
-        setBusy(false)
+        if (activeRef.current && !pausedRef.current && !streamRef.current) {
+          void resumePreviewAfterScan().finally(() => {
+            busyRef.current = false
+            setBusy(false)
+          })
+        } else {
+          busyRef.current = false
+          setBusy(false)
+        }
       }
     }
   }
