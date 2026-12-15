@@ -411,7 +411,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   return <section className="workspace vision-workspace blind-first-workspace">
     <div className="section-heading">
       <div><div className="eyebrow">SABISEE</div><h1>Scan</h1></div>
-      <button className="icon-button" onClick={stopCamera} aria-label="Stop camera"><CameraOff/></button>
+      <button className="icon-button" onClick={onExit} aria-label="Exit scanning"><X/></button>
     </div>
     <CloudConsent/>
     <div className="vision-preview blind-first-preview">
@@ -427,6 +427,34 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       <p>{status}</p>
       {lastSummary && <p>{lastSummary}</p>}
     </div>
+    <details className="vision-more-options">
+      <summary>More options</summary>
+      <div className="vision-controls">
+        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> Repeat or enable voice descriptions</button>
+        <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
+        <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
+        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{micOn ? <MicOff size={18}/> : <Mic size={18}/>} {micOn ? 'Stop listening' : 'Start voice conversation'}</button>
+        <button className="button primary-button" onClick={() => void captureAndDescribe()} disabled={!active || paused || busy}><Camera size={18}/> Capture and describe</button>
+        <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
+        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
+      </div>
+      <div className="vision-status">
+        <strong>Gemini availability</strong><p>{readiness.reason}</p>
+        {busy && <small>Reading the captured image.</small>}
+        {lastObservedAt && <small>Last scan: {lastObservedAt}</small>}
+        <p>{lastChange}</p>
+      </div>
+      <div className="vision-text-panel">
+        <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
+        {visibleText ? <p>{visibleText}</p> : <small>No text recognised yet.</small>}
+      </div>
+      <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
+        <label htmlFor="vision-question">Ask about the current view</label>
+        <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask a question"/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask</button></div>
+      </form>
+      <CloudAssist getCurrentFrame={captureCurrentFrame} localContext={'Latest description: ' + lastSummary + '\nRecognised text: ' + visibleText + '\nLast scan: ' + lastChange}/>
+      <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Only selected still images are sent to Gemini, not a live video stream. Do not rely on SabiSee for hazard detection or navigation.</p></div>
+    </details>
     <canvas ref={canvasRef} hidden/>
   </section>
 }
