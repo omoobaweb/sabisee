@@ -442,7 +442,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       </div>
     </div>
     <div className="vision-status" role="status" aria-live="polite">
-      <strong>Gemini availability</strong><p>{readiness.reason}</p>
+      <strong>Gemini availability</strong><p>{readiness.reason}</p><small>{status}</small>
       {busy && <small>Processing one image or text request…</small>}
       {lastObservedAt && <small>Last Gemini description: {lastObservedAt}</small>}
     </div>
