@@ -4,7 +4,7 @@ import { readImage } from './lib/reader'
 import { getCloudConsent, setCloudConsent, isCloudAvailable, type CloudConsent as CloudConsentValue } from './lib/cloud'
 import CloudConsent from './components/CloudConsent'
 import AutoMode from './components/AutoMode'
-import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking, SPOKEN_BRAND_NAME } from './lib/speech'
+import { canSpeak, speakText, stopSpeaking, pauseSpeaking, resumeSpeaking, playReadyBeep, SPOKEN_BRAND_NAME } from './lib/speech'
 import { listDocuments, saveDocument, deleteDocument, importDocuments, type SavedDocument } from './lib/storage'
 import { getDeviceReadiness } from './lib/deviceSupport'
 import { createReadingInsight, type ReadingInsight } from './lib/readingTools'
@@ -138,7 +138,7 @@ export default function App() {
     setLaunchStage('question')
     setMessage('Welcome message playing. Listening for your choice next.')
     try {
-      speakText(`Welcome to ${SPOKEN_BRAND_NAME}. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.`, 1, beginVoiceChoice)
+      speakText(`Welcome to ${SPOKEN_BRAND_NAME}. Tap anywhere to begin. I can read printed pages and text aloud, or describe your surroundings using Auto Mode. Would you like me to activate Auto Mode? Please say yes or no.`, 1, () => { playReadyBeep(); beginVoiceChoice() })
     } catch {
       setMessage('Would you like to activate Auto Mode? Say yes or no, or tap one of the choices.')
     }
@@ -151,7 +151,7 @@ export default function App() {
   function declineAutoMode() {
     launchRecognitionRef.current?.stop?.(); stopSpeaking(); setLaunchStage('done'); setAutoStart(false)
     setMessage('Auto Mode is off. Choose Scan a page, Upload an image, or Paste text to begin.')
-    try { speakText('No problem. Auto Mode is off. You can scan a page, upload an image, or paste text to start reading.') } catch { /* Visible controls remain available. */ }
+    try { speakText('No problem. Auto Mode is off. You can scan a page, upload an image, or paste text to start reading.', 1, playReadyBeep) } catch { /* Visible controls remain available. */ }
   }
   function back() { stopSpeaking(); closeCamera(); setScreen('home') }
 
