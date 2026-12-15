@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, FileImage, BookOpen, Eye, Play, Pause, Square, Volume2, Type, Contrast, SlidersHorizontal, ChevronLeft, Save, Headphones, Mic, Cloud } from 'lucide-react'
 import { readImage } from './lib/reader'
-import { warmUpOcr } from './lib/ocr'
 import { getCloudConsent, setCloudConsent, isCloudAvailable, type CloudConsent as CloudConsentValue } from './lib/cloud'
 import CloudConsent from './components/CloudConsent'
 import AutoMode from './components/AutoMode'
