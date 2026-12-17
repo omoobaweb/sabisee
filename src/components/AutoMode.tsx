@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Mic, MicOff, Pause, Play, Volume2, X, ScanText } from 'lucide-react'
+import { Camera, X } from 'lucide-react'
 import { readImage } from '../lib/reader'
 import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
 import { speakText, stopSpeaking, isSpeaking } from '../lib/speech'
 import CloudAssist from './CloudAssist'
-import CloudConsent from './CloudConsent'
 
 type Props = { onExit: () => void; autoStart?: boolean }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
@@ -50,6 +49,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const readinessRef = useRef<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
   const audioContextRef = useRef<AudioContext | null>(null)
   const lastCapturedFrameRef = useRef<HTMLCanvasElement | null>(null)
+  const lastPreviewTapAtRef = useRef(0)
 
   // A short, distinct cue lets the user know the camera is ready or the previous report is finished.
   function playReadyBeep() {
@@ -131,8 +131,9 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     if (active) startVoiceCommands(false)
   }, [active])
 
-  async function resumePreviewAfterScan() {
+  async function resumePreviewAfterScan(announceReady = true) {
     if (!activeRef.current || pausedRef.current) return
+    if (streamRef.current && videoRef.current?.srcObject === streamRef.current) return
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -150,7 +151,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       }
       setStatus('Camera is ready. Tap the middle of the screen to scan again.')
       playReadyBeep()
-      if (speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to scan again.')
+      if (announceReady && speechEnabledRef.current) speakText('Camera is ready. Tap the middle of the screen to scan again.')
     } catch {
       setStatus('The scan is complete, but the camera could not restart. Tap Start camera to continue.')
       if (speechEnabledRef.current) speakText('The scan is complete, but the camera could not restart. Tap Start camera to continue.')
@@ -186,6 +187,29 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       const message = 'Camera permission was denied or unavailable. Allow camera access and try again.'
       setStatus(message)
       if (speechEnabledRef.current) speakText(message)
+    }
+  }
+
+
+  function handlePreviewPointerDown() {
+    const now = Date.now()
+    const isDoubleTap = now - lastPreviewTapAtRef.current < 380
+    lastPreviewTapAtRef.current = now
+    if (!isDoubleTap || !isSpeaking() || !activeRef.current) return
+
+    stopSpeaking()
+    setStatus('Interrupted. Tap to scan again.')
+    const announceInterrupted = () => {
+      setStatus('Interrupted. Tap to scan again.')
+      busyRef.current = false
+      setBusy(false)
+      if (speechEnabledRef.current) speakText('Interrupted. Tap to scan again.')
+    }
+
+    if (!streamRef.current) {
+      void resumePreviewAfterScan(false).then(announceInterrupted).catch(announceInterrupted)
+    } else {
+      announceInterrupted()
     }
   }
 
@@ -473,52 +497,44 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       : 'Voice follow-up questions are off. Say Sabi to scan hands-free.')
   }
 
-  return <section className="workspace vision-workspace blind-first-workspace">
-    <div className="section-heading">
-      <div><div className="eyebrow">SABISEE</div><h1>Scan</h1></div>
-      <button className="icon-button" onClick={onExit} aria-label="Exit scanning"><X/></button>
-    </div>
-    <CloudConsent/>
-    <div className="vision-preview blind-first-preview">
+
+  return <section className="workspace vision-workspace blind-first-workspace minimal-scan-workspace">
+    <button className="minimal-scan-exit" onClick={onExit} aria-label="Exit scanning"><X/></button>
+    <div className="vision-preview blind-first-preview minimal-scan-preview" onPointerDown={handlePreviewPointerDown}>
       {active ? <>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"/>
-        {!paused && <button className="capture-center-button" type="button" onClick={() => void captureAndDescribe()} disabled={busy} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
-          <Camera size={30}/><strong>{busy ? 'Reading…' : 'Tap the middle to scan'}</strong>
+        {!paused && <button className="capture-center-button" type="button" onClick={() => { if (!busyRef.current && !isSpeaking()) void captureAndDescribe() }} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
+          <Camera size={30}/><strong>{busy ? 'Please wait…' : 'Tap to scan'}</strong>
         </button>}
       </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
-      <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'READING' : micOn ? 'LISTENING' : 'READY' : 'CAMERA OFF'}</div>
+      <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'PROCESSING' : micOn ? 'LISTENING' : 'READY' : 'CAMERA OFF'}</div>
     </div>
-    <div className="vision-status" role="status" aria-live="polite">
-      <p>{status}</p>
-      {lastSummary && <p>{lastSummary}</p>}
-    </div>
-    <details className="vision-more-options">
-      <summary>More options</summary>
+    <details hidden>
       <div className="vision-controls">
-        <button className="button secondary" onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}><Volume2 size={18}/> Repeat or enable voice descriptions</button>
-        <button className="button secondary" onClick={togglePause}>{paused ? <Play size={18}/> : <Pause size={18}/>} {paused ? 'Resume' : 'Pause'}</button>
-        <button className="button secondary" onClick={stopCamera}><CameraOff size={18}/> Stop camera</button>
-        <button className="button secondary" onClick={toggleVoiceCommands} disabled={!active || paused}>{voiceConversation ? <Mic size={18}/> : <MicOff size={18}/>} {voiceConversation ? 'Voice follow-ups on' : 'Enable voice follow-ups'}</button>
-        <button className="button primary-button" onClick={() => void captureAndDescribe()} disabled={!active || paused || busy}><Camera size={18}/> Capture and describe</button>
-        <button className="button secondary" onClick={() => void readTextInView()} disabled={!active || paused || busy}><ScanText size={18}/> Read text in view</button>
-        <button className="button secondary" onClick={() => { if (lastSummary) speakText(lastSummary); else setStatus('No description yet.') }} disabled={!lastSummary}><Volume2 size={18}/> Repeat description</button>
+        <button onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}>Enable voice descriptions</button>
+        <button onClick={togglePause}>Pause or resume</button>
+        <button onClick={stopCamera}>Stop camera</button>
+        <button onClick={toggleVoiceCommands}>{voiceConversation ? "Voice follow-ups on" : "Enable voice follow-ups"}</button>
+        <button onClick={() => void captureAndDescribe()}>Capture and describe</button>
+        <button onClick={() => void readTextInView()}>Read text in view</button>
+        <button onClick={() => lastSummary && speakText(lastSummary)}>Repeat description</button>
       </div>
       <div className="vision-status">
-        <strong>Gemini availability</strong><p>{readiness.reason}</p>
+        <p>{status}</p><p>{lastSummary}</p><p>{readiness.reason}</p>
         {busy && <small>Reading the captured image.</small>}
         {lastObservedAt && <small>Last scan: {lastObservedAt}</small>}
         <p>{lastChange}</p>
       </div>
       <div className="vision-text-panel">
-        <div><strong>Text in view</strong><button className="button secondary" onClick={() => visibleText && speakText(visibleText)} disabled={!visibleText}><Volume2 size={16}/> Listen</button></div>
+        <button onClick={() => visibleText && speakText(visibleText)}>Listen to recognised text</button>
         {visibleText ? <p>{visibleText}</p> : <small>No text recognised yet.</small>}
       </div>
-      <form className="vision-question" onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
+      <form onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
         <label htmlFor="vision-question">Ask about the captured image</label>
-        <div><input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask a question"/><button className="button primary-button" type="submit" disabled={!active || paused || !question.trim() || busy}>Ask</button></div>
+        <input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} />
+        <button type="submit">Ask</button>
       </form>
       <CloudAssist getCurrentFrame={captureCurrentFrame} localContext={'Latest description: ' + lastSummary + '\nRecognised text: ' + visibleText + '\nLast scan: ' + lastChange}/>
-      <div className="privacy-note"><span>●</span><p><strong>Privacy and safety.</strong> Only selected still images are sent to Gemini, not a live video stream. Do not rely on SabiSee for hazard detection or navigation.</p></div>
     </details>
     <canvas ref={canvasRef} hidden/>
   </section>

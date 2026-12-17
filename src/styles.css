@@ -56,3 +56,14 @@ button,.action-card{touch-action:manipulation}
 .launch-gate-content:focus-visible{outline:4px solid #f4c84b;outline-offset:8px;border-radius:20px}
 
 .capture-center-button{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:2;min-width:190px;min-height:150px;padding:20px 24px;border:2px solid #b7f0d1;border-radius:22px;background:rgba(5,35,27,.88);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;cursor:pointer;box-shadow:0 8px 32px #0008;backdrop-filter:blur(8px)}.capture-center-button strong{font-size:17px}.capture-center-button span{font-size:12px;line-height:1.4;color:#d0f4e1}.capture-center-button:focus-visible{outline:4px solid #f4c84b;outline-offset:4px}.capture-center-button:disabled{opacity:.8;cursor:wait}.vision-preview video{display:block}
+
+
+/* Minimal, touch-safe Auto Mode: keep the camera as the only large interactive surface. */
+.minimal-scan-workspace{position:fixed;inset:0;z-index:12;width:100%;max-width:none;height:100dvh;margin:0;padding:0;background:#020916;display:grid;place-items:center;overflow:hidden}
+.minimal-scan-preview{position:absolute;inset:0;min-height:0;height:100%;width:100%;border:0;border-radius:0;background:#020916;touch-action:manipulation}
+.minimal-scan-preview video{width:100%;height:100%;max-height:none;object-fit:contain}
+.minimal-scan-preview .capture-center-button{min-width:170px;min-height:138px;opacity:.9}
+.minimal-scan-exit{position:absolute;z-index:5;top:max(14px,env(safe-area-inset-top));right:14px;width:46px;height:46px;display:grid;place-items:center;border:1px solid #ffffff55;border-radius:50%;background:#06152dcc;color:#fff;backdrop-filter:blur(8px)}
+.minimal-scan-preview .vision-live-label{top:max(14px,env(safe-area-inset-top));left:14px}
+.minimal-scan-preview .vision-placeholder{padding:24px;text-align:center}
+.minimal-scan-preview .vision-placeholder strong{max-width:28ch;line-height:1.5}
