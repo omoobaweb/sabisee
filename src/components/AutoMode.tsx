@@ -200,6 +200,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     stopSpeaking()
     setStatus('Interrupted. Tap to scan again.')
     const announceInterrupted = () => {
+      setStatus('Interrupted. Tap to scan again.')
       busyRef.current = false
       setBusy(false)
       if (speechEnabledRef.current) speakText('Interrupted. Tap to scan again.')
