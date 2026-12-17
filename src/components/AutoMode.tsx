@@ -510,10 +510,10 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     </div>
     <details hidden>
       <div className="vision-controls">
-        <button onClick={enableSpokenDescriptions}>Enable voice descriptions</button>
+        <button onClick={enableSpokenDescriptions} aria-pressed={speechEnabled}>Enable voice descriptions</button>
         <button onClick={togglePause}>Pause or resume</button>
         <button onClick={stopCamera}>Stop camera</button>
-        <button onClick={toggleVoiceCommands}>Toggle voice follow-ups</button>
+        <button onClick={toggleVoiceCommands}>{voiceConversation ? "Voice follow-ups on" : "Enable voice follow-ups"}</button>
         <button onClick={() => void captureAndDescribe()}>Capture and describe</button>
         <button onClick={() => void readTextInView()}>Read text in view</button>
         <button onClick={() => lastSummary && speakText(lastSummary)}>Repeat description</button>
