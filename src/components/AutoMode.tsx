@@ -3,6 +3,7 @@ import { Camera, X } from 'lucide-react'
 import { readImage } from '../lib/reader'
 import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
 import { speakText, stopSpeaking, isSpeaking } from '../lib/speech'
+import CloudAssist from './CloudAssist'
 
 type Props = { onExit: () => void; autoStart?: boolean }
 type RecognitionResult = { 0: { transcript: string }; isFinal: boolean }
@@ -507,6 +508,33 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
       <div className="vision-live-label"><span className={active ? 'live-dot' : 'idle-dot'}/>{active ? busy ? 'PROCESSING' : micOn ? 'LISTENING' : 'READY' : 'CAMERA OFF'}</div>
     </div>
+    <details hidden>
+      <div className="vision-controls">
+        <button onClick={enableSpokenDescriptions}>Enable voice descriptions</button>
+        <button onClick={togglePause}>Pause or resume</button>
+        <button onClick={stopCamera}>Stop camera</button>
+        <button onClick={toggleVoiceCommands}>Toggle voice follow-ups</button>
+        <button onClick={() => void captureAndDescribe()}>Capture and describe</button>
+        <button onClick={() => void readTextInView()}>Read text in view</button>
+        <button onClick={() => lastSummary && speakText(lastSummary)}>Repeat description</button>
+      </div>
+      <div className="vision-status">
+        <p>{status}</p><p>{lastSummary}</p><p>{readiness.reason}</p>
+        {busy && <small>Reading the captured image.</small>}
+        {lastObservedAt && <small>Last scan: {lastObservedAt}</small>}
+        <p>{lastChange}</p>
+      </div>
+      <div className="vision-text-panel">
+        <button onClick={() => visibleText && speakText(visibleText)}>Listen to recognised text</button>
+        {visibleText ? <p>{visibleText}</p> : <small>No text recognised yet.</small>}
+      </div>
+      <form onSubmit={event => { event.preventDefault(); void answerQuestion() }}>
+        <label htmlFor="vision-question">Ask about the captured image</label>
+        <input id="vision-question" value={question} onChange={event => setQuestion(event.target.value)} />
+        <button type="submit">Ask</button>
+      </form>
+      <CloudAssist getCurrentFrame={captureCurrentFrame} localContext={'Latest description: ' + lastSummary + '\nRecognised text: ' + visibleText + '\nLast scan: ' + lastChange}/>
+    </details>
     <canvas ref={canvasRef} hidden/>
   </section>
 }
