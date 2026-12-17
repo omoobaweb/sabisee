@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, X } from 'lucide-react'
 import { readImage } from '../lib/reader'
-import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable, type CloudReadiness } from '../lib/cloud'
+import { checkCloudReadiness, cloudDescribeFrame, isCloudAvailable } from '../lib/cloud'
 import { speakText, stopSpeaking, isSpeaking } from '../lib/speech'
 
 type Props = { onExit: () => void; autoStart?: boolean }
@@ -22,30 +22,19 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
   const [active, setActive] = useState(false)
   const [paused, setPaused] = useState(false)
   const [micOn, setMicOn] = useState(false)
-  const [voiceConversation, setVoiceConversation] = useState(false)
-  const [speechEnabled, setSpeechEnabled] = useState(true)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Start the camera to begin Gemini visual assistance.')
-  const [readiness, setReadiness] = useState<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
-  const [lastSummary, setLastSummary] = useState('')
-  const [lastChange, setLastChange] = useState('Waiting for the first tap-to-capture image.')
-  const [visibleText, setVisibleText] = useState('')
-  const [question, setQuestion] = useState('')
-  const [lastObservedAt, setLastObservedAt] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const recognitionRestartRef = useRef<number | null>(null)
   const listeningWantedRef = useRef(false)
   const voiceConversationRef = useRef(false)
   const recognitionRef = useRef<RecognitionLike | null>(null)
-  const lastReadinessAtRef = useRef(0)
   const activeRef = useRef(false)
   const pausedRef = useRef(false)
   const busyRef = useRef(false)
   const autoStartAttemptedRef = useRef(false)
   const speechEnabledRef = useRef(true)
-  const readinessRef = useRef<CloudReadiness>({ available: false, reason: 'Gemini readiness has not been checked yet.' })
   const audioContextRef = useRef<AudioContext | null>(null)
   const lastCapturedFrameRef = useRef<HTMLCanvasElement | null>(null)
   const lastPreviewTapAtRef = useRef(0)
@@ -80,17 +69,12 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
 
   async function refreshReadiness() {
     const result = await checkCloudReadiness()
-    readinessRef.current = result
-    lastReadinessAtRef.current = Date.now()
-    setReadiness(result)
     return result
   }
 
   useEffect(() => {
     if (autoStart && !autoStartAttemptedRef.current) {
       autoStartAttemptedRef.current = true
-      speechEnabledRef.current = true
-      setSpeechEnabled(true)
       void startCamera()
     }
   }, [autoStart])
@@ -250,9 +234,6 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         'Describe this captured image for a blind or low-vision user. First orient the listener to the scene and proactively report visible people: how many are clearly present, where they are positioned, distinguishable visible clothing or accessories, posture, and clearly observable actions or interactions. Use neutral references such as “the person in the blue shirt on your left” so the user can ask follow-up questions. Then describe the most important objects, their positions and relationships, and any clearly readable text. Ground every statement in visible evidence, be concise and natural when spoken aloud, and state uncertainty. Never identify anyone, claim to recognise a familiar person, match faces to names or reference images, or infer sensitive personal traits or emotions. Do not estimate exact distances, assess hazards, or advise whether a route is safe.'
       )
       if (!activeRef.current) return
-      setLastSummary(description)
-      setLastObservedAt(new Date().toLocaleTimeString())
-      setLastChange('A still image was captured by the user and analysed by Gemini.')
       setStatus(description)
       narrationOwnsLock = speakSceneReport(description, () => {
         setStatus('You can ask a follow-up question about this image, or say Sabi to scan again.')
@@ -297,7 +278,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
   }
 
-  function enableSpokenDescriptions() {
+
     try {
       window.speechSynthesis?.resume()
       speechEnabledRef.current = true
@@ -321,7 +302,6 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     if (videoRef.current) videoRef.current.srcObject = null
     setMicOn(false)
     voiceConversationRef.current = false
-    setVoiceConversation(false)
     setActive(false)
     setPaused(false)
     stopSpeaking()
@@ -339,9 +319,8 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       if (speechEnabledRef.current) speakText('Visual understanding resumed. Tap the middle of the screen to capture.')
     }
   }
-  function togglePause() { setPause(!pausedRef.current) }
 
-  async function captureCurrentFrame() {
+
     const video = videoRef.current
     const canvas = canvasRef.current
     if (!activeRef.current || pausedRef.current || !video || !canvas || video.readyState < 2 || !video.videoWidth) {
@@ -373,8 +352,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
         speakText(message)
         return
       }
-      setVisibleText(result.text)
-      setStatus(result.source === 'gemini' ? 'Text read with Gemini. Review it below or listen to it.' : 'Text recognised with the on-device OCR backup. Review it below or listen to it.')
+        setStatus(result.source === 'gemini' ? 'Text read with Gemini. Review it below or listen to it.' : 'Text recognised with the on-device OCR backup. Review it below or listen to it.')
       speakText(result.text, 1, undefined, setStatus)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Text recognition failed. Try another view.'
@@ -386,13 +364,13 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
   }
 
-  async function answerQuestion(value = question) {
+  async function answerQuestion(value: string) {
     const prompt = value.trim()
     if (!prompt) return
-    if (/\b(pause|stop describing|be quiet)\b/i.test(prompt)) { setPause(true); setQuestion(''); return }
-    if (/\b(resume|continue describing)\b/i.test(prompt)) { setPause(false); setQuestion(''); return }
-    if (/\b(stop camera|exit auto mode)\b/i.test(prompt)) { stopCamera(); setQuestion(''); return }
-    if (/\b(read|read text|what is written|read this)\b/i.test(prompt)) { await readTextInView(); setQuestion(''); return }
+    if (/\b(pause|stop describing|be quiet)\b/i.test(prompt)) { setPause(true); return }
+    if (/\b(resume|continue describing)\b/i.test(prompt)) { setPause(false); return }
+    if (/\b(stop camera|exit auto mode)\b/i.test(prompt)) { stopCamera(); return }
+    if (/\b(read|read text|what is written|read this)\b/i.test(prompt)) { await readTextInView(); return }
     const video = videoRef.current
     const image = lastCapturedFrameRef.current ?? video
     if (!activeRef.current || pausedRef.current || !image || (!lastCapturedFrameRef.current && (!video || video.readyState < 2))) {
@@ -414,7 +392,6 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
       if (!activeRef.current) return
       setLastSummary(answer)
       setStatus(answer)
-      setQuestion('')
       if (speechEnabledRef.current) speakText(answer, 1, undefined, setStatus)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gemini could not answer this question.'
@@ -436,7 +413,6 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     listeningWantedRef.current = true
     // Voice follow-up questions are available by default; the optional control can turn them off.
     voiceConversationRef.current = true
-    setVoiceConversation(true)
     void manualConversation
     try {
       const recognition = new Recognition()
@@ -482,7 +458,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     }
   }
 
-  function toggleVoiceCommands() {
+
     const next = !voiceConversationRef.current
     voiceConversationRef.current = next
     setVoiceConversation(next)
@@ -501,7 +477,7 @@ export default function AutoMode({ onExit, autoStart = false }: Props) {
     <div className="vision-preview blind-first-preview minimal-scan-preview" onPointerDown={handlePreviewPointerDown}>
       {active ? <>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"/>
-        {!paused && <button className="capture-center-button" type="button" onClick={() => { if (!busyRef.current) void captureAndDescribe() }} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
+        {!paused && <button className="capture-center-button" type="button" onClick={() => { if (!busyRef.current && !isSpeaking()) void captureAndDescribe() }} aria-label={busy ? 'Image is being described' : 'Tap the middle of the screen to scan'}>
           <Camera size={30}/><strong>{busy ? 'Please wait…' : 'Tap to scan'}</strong>
         </button>}
       </> : <div className="vision-placeholder"><Camera size={38}/><strong>{status}</strong><button className="button primary-button" onClick={() => void startCamera()}>Start camera</button></div>}
